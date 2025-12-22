@@ -19,7 +19,7 @@ import {
 import { 
   Trophy, Plus, Trash2, X, Activity, Download, Upload, 
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
-  Video, LogOut, LogIn, Layout
+  Video, LogOut, LogIn, Layout, Pencil
 } from 'lucide-react';
 
 // --- Error Boundary ---
@@ -244,6 +244,27 @@ const BasketballTrackerContent = () => {
               activeSeasonId: newId,
               _hidden: true 
           });
+      }
+  };
+
+  // --- RENAME SEASON FEATURE ---
+  const handleRenameSeason = async () => {
+      if (activeSeasonId === 'all_time') return;
+      const currentSeason = seasons.find(s => s.id === activeSeasonId);
+      if (!currentSeason) return;
+
+      const newName = prompt("Rename Season:", currentSeason.name);
+      if (!newName || newName.trim() === '' || newName === currentSeason.name) return;
+
+      const updatedSeasons = seasons.map(s => 
+          s.id === activeSeasonId ? { ...s, name: newName } : s
+      );
+
+      setSeasons(updatedSeasons);
+
+      if (user) {
+           const ref = getUserRef('_SEASONS_');
+           await setDoc(ref, { seasons: updatedSeasons }, { merge: true });
       }
   };
 
@@ -597,13 +618,22 @@ const BasketballTrackerContent = () => {
                  </button>
 
                  {activeSeasonId !== 'all_time' && (
-                    <button 
-                      onClick={handleDeleteSeason}
-                      className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors"
-                      title="Delete Current Season"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <>
+                      <button 
+                        onClick={handleRenameSeason}
+                        className="p-1 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded transition-colors"
+                        title="Rename Current Season"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button 
+                        onClick={handleDeleteSeason}
+                        className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors"
+                        title="Delete Current Season"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
                  )}
              </div>
 
@@ -826,7 +856,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-2">v22.1 - Delete Season Added</div>
+      <div className="text-center text-[10px] text-gray-300 pb-2">v22.2 - Rename Season Added</div>
     </div>
   );
 };
