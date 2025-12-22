@@ -1,0 +1,826 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getAuth, 
+  signInWithPopup, 
+  GoogleAuthProvider, 
+  signOut, 
+  onAuthStateChanged 
+} from 'firebase/auth';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  setDoc, 
+  deleteDoc, 
+  onSnapshot, 
+  query 
+} from 'firebase/firestore';
+import { 
+  Trophy, Plus, Trash2, X, Activity, Download, Upload, 
+  ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
+  Video, LogOut, LogIn, Layout
+} from 'lucide-react';
+
+// --- Error Boundary ---
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) { return { hasError: true, error }; }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+          <div className="bg-white p-8 rounded-xl shadow-xl max-w-md w-full text-center">
+            <h2 className="text-xl font-bold text-red-600 mb-2">App Error</h2>
+            <button onClick={() => window.location.reload()} className="px-6 py-3 bg-slate-900 text-white rounded-lg font-bold">Reload</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// --- Login Screen Component ---
+const LoginScreen = ({ onLogin, loading }) => (
+  <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4">
+    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center space-y-6">
+      <div className="bg-orange-100 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
+        <Trophy size={40} className="text-orange-600" />
+      </div>
+      <div>
+        <h1 className="text-3xl font-bold text-slate-800">HoopStats</h1>
+        <p className="text-slate-500 mt-2">Track your game. Own your stats.</p>
+      </div>
+      
+      <div className="border-t border-slate-100 pt-6">
+        <button 
+          onClick={onLogin} 
+          disabled={loading}
+          className="w-full flex items-center justify-center gap-3 bg-slate-900 text-white p-4 rounded-xl font-bold hover:bg-slate-800 transition-all active:scale-95 shadow-lg disabled:opacity-70"
+        >
+          {loading ? <Loader2 className="animate-spin" /> : <LogIn size={20} />}
+          Sign in with Google
+        </button>
+      </div>
+      <p className="text-xs text-gray-400">Your data is private and saved to your account.</p>
+    </div>
+  </div>
+);
+
+const BasketballTrackerContent = () => {
+  // --- State ---
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true); // Initial auth check
+  const [loginLoading, setLoginLoading] = useState(false); // Button loading state
+  
+  const [allGames, setAllGames] = useState([]); 
+  const [dataLoading, setDataLoading] = useState(false);
+  
+  // Seasons State
+  const [seasons, setSeasons] = useState([{ id: 'default', name: '2024 Season' }]);
+  const [activeSeasonId, setActiveSeasonId] = useState('default');
+  const [isSeasonModalOpen, setIsSeasonModalOpen] = useState(false);
+  const [newSeasonName, setNewSeasonName] = useState('');
+
+  // UI State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [gameToDelete, setGameToDelete] = useState(null);
+  const [editingGame, setEditingGame] = useState(null);
+  const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
+  const [playerName, setPlayerName] = useState('My Stats');
+  const [isEditingName, setIsEditingName] = useState(false);
+
+  // Form
+  const initialFormState = {
+    date: new Date().toISOString().split('T')[0], opponent: '', result: 'W', score: '',
+    pts: 0, oreb: 0, dreb: 0, reb: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0,
+    ftm: 0, fta: 0, ftmiss: 0,
+    fg2m: 0, fg2a: 0, fg2miss: 0,
+    fg3m: 0, fg3a: 0, fg3miss: 0,
+    videoUrl: '', 
+    notes: ''
+  };
+  const [formData, setFormData] = useState(initialFormState);
+
+  // Refs
+  const fb = useRef({ auth: null, db: null });
+  const fileInputRef = useRef(null);
+
+  // --- 1. Init & Auth ---
+  useEffect(() => {
+    const init = async () => {
+      try {
+        // --- YOUR KEYS ARE HERE ---
+        const config = {
+          apiKey: "AIzaSyDLHMMlNUcuRpA2vsDzNiZwOPSbuno9ICY",
+          authDomain: "mystats-388fd.firebaseapp.com",
+          projectId: "mystats-388fd",
+          storageBucket: "mystats-388fd.firebasestorage.app",
+          messagingSenderId: "648883026318",
+          appId: "1:648883026318:web:e0446a2ff5b45bff280cdf"
+        };
+        
+        const app = initializeApp(config);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        
+        fb.current = { auth, db };
+
+        onAuthStateChanged(auth, (u) => {
+          setUser(u);
+          setAuthLoading(false);
+        });
+
+      } catch (e) {
+        console.error("Init Error:", e);
+        setAuthLoading(false);
+      }
+    };
+    init();
+  }, []);
+
+  // --- 2. Data Sync (User Private Cloud) ---
+  useEffect(() => {
+    if (!user || !fb.current.db) {
+        setAllGames([]);
+        return;
+    }
+    
+    setDataLoading(true);
+    const { db } = fb.current;
+    
+    // PATH CHANGE: Now looking at 'users/{uid}/games'
+    const q = query(collection(db, 'users', user.uid, 'games'));
+    
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const loadedGames = [];
+      let loadedConfigName = null;
+      let loadedSeasons = null;
+
+      snapshot.docs.forEach(doc => {
+          const data = doc.data();
+          if (doc.id === '_CONFIG_') {
+              if (data.playerName) loadedConfigName = data.playerName;
+          } else if (doc.id === '_SEASONS_') {
+              if (data.seasons && Array.isArray(data.seasons)) {
+                  loadedSeasons = data.seasons;
+                  if (data.activeSeasonId) setActiveSeasonId(data.activeSeasonId); 
+              }
+          } else {
+              loadedGames.push({ id: doc.id, ...data });
+          }
+      });
+
+      setAllGames(loadedGames);
+      if (loadedConfigName) setPlayerName(loadedConfigName);
+      if (loadedSeasons) setSeasons(loadedSeasons);
+      setDataLoading(false);
+    }, (err) => {
+      console.error("Sync Error", err);
+      setDataLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // --- Auth Actions ---
+  const handleLogin = async () => {
+      if (!fb.current.auth) return;
+      setLoginLoading(true);
+      try {
+          const provider = new GoogleAuthProvider();
+          await signInWithPopup(fb.current.auth, provider);
+      } catch (error) {
+          console.error("Login Failed", error);
+          alert("Login failed. Please check your browser popup blocker settings.");
+      }
+      setLoginLoading(false);
+  };
+
+  const handleLogout = async () => {
+      if (!fb.current.auth) return;
+      try {
+          await signOut(fb.current.auth);
+          setAllGames([]); 
+      } catch (error) {
+          console.error("Logout Failed", error);
+      }
+  };
+
+  // --- Derived State ---
+  const currentSeasonGames = useMemo(() => {
+      if (activeSeasonId === 'all_time') return allGames;
+      return allGames.filter(g => {
+          if (!g.seasonId) return activeSeasonId === 'default';
+          return g.seasonId === activeSeasonId;
+      });
+  }, [allGames, activeSeasonId]);
+
+
+  // --- Database Helper ---
+  const getUserRef = (docId) => {
+      if (!user || !fb.current.db) return null;
+      return doc(fb.current.db, 'users', user.uid, 'games', docId);
+  };
+
+  // --- Actions ---
+
+  const handleCreateSeason = async (e) => {
+      e.preventDefault();
+      if (!newSeasonName.trim() || !user) return;
+
+      const newId = `s_${Date.now()}`;
+      const newSeasonList = [...seasons, { id: newId, name: newSeasonName }];
+      
+      setSeasons(newSeasonList);
+      setActiveSeasonId(newId);
+      setIsSeasonModalOpen(false);
+      setNewSeasonName('');
+
+      const ref = getUserRef('_SEASONS_');
+      if (ref) {
+          await setDoc(ref, { 
+              seasons: newSeasonList,
+              activeSeasonId: newId,
+              _hidden: true 
+          });
+      }
+  };
+
+  const handleSeasonChange = async (e) => {
+      const newId = e.target.value;
+      setActiveSeasonId(newId);
+      
+      if (newId !== 'all_time') {
+           const ref = getUserRef('_SEASONS_');
+           if (ref) await setDoc(ref, { activeSeasonId: newId }, { merge: true });
+      }
+  };
+
+  const saveSharedName = async () => {
+      setIsEditingName(false);
+      const ref = getUserRef('_CONFIG_');
+      if (ref) {
+          await setDoc(ref, { playerName: playerName, _hidden: true }, { merge: true });
+      }
+  };
+
+  const handleInput = (e) => {
+    const { name, value, type } = e.target;
+    const val = type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value;
+    
+    setFormData(prev => {
+      const next = { ...prev, [name]: val };
+      if (['ftm','fg2m','fg3m'].includes(name)) next.pts = (next.ftm || 0) + (next.fg2m * 2 || 0) + (next.fg3m * 3 || 0);
+      if (['oreb','dreb'].includes(name)) next.reb = (next.oreb || 0) + (next.dreb || 0);
+      if (['ftm','ftmiss'].includes(name)) next.fta = (next.ftm || 0) + (next.ftmiss || 0);
+      if (['fg2m','fg2miss'].includes(name)) next.fg2a = (next.fg2m || 0) + (next.fg2miss || 0);
+      if (['fg3m','fg3miss'].includes(name)) next.fg3a = (next.fg3m || 0) + (next.fg3miss || 0);
+      return next;
+    });
+  };
+
+  const saveGame = async (e) => {
+    e.preventDefault();
+    if (!user) return;
+    
+    const gameId = editingGame ? String(editingGame) : String(Date.now());
+    const targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
+
+    const newGame = { 
+        ...formData, 
+        id: gameId,
+        seasonId: targetSeasonId 
+    };
+
+    const ref = getUserRef(gameId);
+    if (ref) {
+        try {
+            await setDoc(ref, newGame);
+            setIsModalOpen(false);
+        } catch (err) {
+            console.error("Save Failed", err);
+            alert("Save failed. Check connection.");
+        }
+    }
+  };
+
+  const deleteGame = async () => {
+    if (!gameToDelete || !user) return;
+    const ref = getUserRef(String(gameToDelete));
+    if (ref) {
+        await deleteDoc(ref);
+        setGameToDelete(null);
+    }
+  };
+
+  const exportCSV = () => {
+    const head = ['Season', 'Date','Opponent','Result','Score','PTS','OREB','DREB','TOT','AST','STL','BLK','TO','PF','FTM','FTA','2PM','2PA','3PM','3PA','Notes', 'Video URL'];
+    const rows = allGames.map(g => {
+        const sName = seasons.find(s => s.id === g.seasonId)?.name || 'Default';
+        return [
+            `"${sName}"`,
+            g.date, `"${g.opponent}"`, g.result, g.score, g.pts, g.oreb, g.dreb, g.reb, g.ast, g.stl, g.blk, g.to, g.pf,
+            g.ftm, g.fta, g.fg2m, g.fg2a, g.fg3m, g.fg3a, `"${g.notes}"`, `"${g.videoUrl || ''}"`
+        ].join(',')
+    });
+    const blob = new Blob([[head.join(','), ...rows].join('\n')], {type:'text/csv'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'stats.csv'; a.click();
+  };
+
+  const openEdit = (g) => {
+    setEditingGame(g.id);
+    let d = { ...initialFormState, ...g };
+    if (!d.ftmiss) d.ftmiss = Math.max(0, (d.fta||0) - (d.ftm||0));
+    if (!d.fg2miss) d.fg2miss = Math.max(0, (d.fg2a||0) - (d.fg2m||0));
+    if (!d.fg3miss) d.fg3miss = Math.max(0, (d.fg3a||0) - (d.fg3m||0));
+    setFormData(d);
+    setIsModalOpen(true);
+  };
+
+  const handleFileUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file || !user) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const text = e.target.result;
+        const rows = text.split('\n');
+        const header = rows[0].split(',');
+        const hasSeasonCol = header[0].trim().replace(/"/g, '') === 'Season';
+        
+        const dataRows = rows.slice(1);
+        
+        let importedCount = 0;
+        let skippedCount = 0;
+        const { db } = fb.current;
+
+        const existingFingerprints = new Set(allGames.map(g => 
+            `${g.date}_${(g.opponent || '').trim().toLowerCase()}`
+        ));
+
+        let currentSeasonsList = [...seasons]; 
+        let seasonsUpdated = false;
+
+        for (const row of dataRows) {
+            if (!row.trim()) continue;
+            const matches = row.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(val => val.trim().replace(/^"|"$/g, '').replace(/""/g, '"'));
+            
+            let seasonName = 'Default';
+            let dateIdx = 0;
+            
+            if (hasSeasonCol) {
+                seasonName = matches[0];
+                dateIdx = 1;
+            } else {
+                dateIdx = 0;
+            }
+
+            if (matches.length < 5) continue;
+
+            const gameDate = matches[dateIdx] || new Date().toISOString().split('T')[0];
+            const gameOpp = matches[dateIdx+1] || 'Unknown';
+            const fingerprint = `${gameDate}_${gameOpp.trim().toLowerCase()}`;
+
+            if (existingFingerprints.has(fingerprint)) {
+                skippedCount++;
+                continue; 
+            }
+
+            let targetSeasonId = activeSeasonId; 
+            if (targetSeasonId === 'all_time') targetSeasonId = 'default';
+
+            if (hasSeasonCol) {
+                const existingSeason = currentSeasonsList.find(s => s.name === seasonName);
+                if (existingSeason) {
+                    targetSeasonId = existingSeason.id;
+                } else {
+                    const newId = `s_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+                    const newSeasonObj = { id: newId, name: seasonName };
+                    currentSeasonsList.push(newSeasonObj);
+                    targetSeasonId = newId;
+                    seasonsUpdated = true;
+                }
+            }
+
+            const newGame = {
+                id: String(Date.now() + Math.random()),
+                seasonId: targetSeasonId,
+                date: gameDate,
+                opponent: gameOpp,
+                result: matches[dateIdx+2] || 'W',
+                score: matches[dateIdx+3] || '',
+                pts: Number(matches[dateIdx+4]) || 0,
+                oreb: Number(matches[dateIdx+5]) || 0,
+                dreb: Number(matches[dateIdx+6]) || 0,
+                reb: Number(matches[dateIdx+7]) || 0,
+                ast: Number(matches[dateIdx+8]) || 0,
+                stl: Number(matches[dateIdx+9]) || 0,
+                blk: Number(matches[dateIdx+10]) || 0,
+                to: Number(matches[dateIdx+11]) || 0,
+                pf: Number(matches[dateIdx+12]) || 0,
+                ftm: Number(matches[dateIdx+13]) || 0,
+                fta: Number(matches[dateIdx+14]) || 0,
+                fg2m: Number(matches[dateIdx+15]) || 0,
+                fg2a: Number(matches[dateIdx+16]) || 0,
+                fg3m: Number(matches[dateIdx+17]) || 0,
+                fg3a: Number(matches[dateIdx+18]) || 0,
+                notes: matches[dateIdx+19] || '',
+                videoUrl: matches[dateIdx+20] || ''
+            };
+
+            const ref = doc(db, 'users', user.uid, 'games', newGame.id);
+            await setDoc(ref, newGame);
+            importedCount++;
+            existingFingerprints.add(fingerprint); 
+        }
+        
+        if (seasonsUpdated) {
+            setSeasons(currentSeasonsList);
+            const ref = doc(db, 'users', user.uid, 'games', '_SEASONS_');
+            await setDoc(ref, { 
+                seasons: currentSeasonsList,
+                activeSeasonId: activeSeasonId, 
+                _hidden: true 
+            });
+        }
+        
+        alert(`Import Complete!\nAdded: ${importedCount}\nSkipped (Duplicates): ${skippedCount}`);
+        event.target.value = null;
+      } catch (err) { alert("Error parsing CSV: " + err.message); }
+    };
+    reader.readAsText(file);
+  };
+
+  const triggerImport = () => { if (fileInputRef.current) fileInputRef.current.click(); };
+
+  // --- Stats Engine ---
+  const stats = useMemo(() => {
+    if (!currentSeasonGames.length) return null;
+    const count = currentSeasonGames.length;
+    const add = (a, b) => (Number(a)||0) + (Number(b)||0);
+    const t = currentSeasonGames.reduce((acc, g) => ({
+      pts: add(acc.pts, g.pts), reb: add(acc.reb, g.reb), ast: add(acc.ast, g.ast),
+      oreb: add(acc.oreb, g.oreb), dreb: add(acc.dreb, g.dreb),
+      stl: add(acc.stl, g.stl), blk: add(acc.blk, g.blk),
+      to: add(acc.to, g.to), pf: add(acc.pf, g.pf),
+      ftm: add(acc.ftm, g.ftm), fta: add(acc.fta, g.fta),
+      fg2m: add(acc.fg2m, g.fg2m), fg2a: add(acc.fg2a, g.fg2a),
+      fg3m: add(acc.fg3m, g.fg3m), fg3a: add(acc.fg3a, g.fg3a),
+    }), { pts:0, reb:0, ast:0, oreb:0, dreb:0, stl:0, blk:0, to:0, pf:0, ftm:0, fta:0, fg2m:0, fg2a:0, fg3m:0, fg3a:0 });
+
+    const pct = (m, a) => a > 0 ? ((m/a)*100).toFixed(1) : '0.0';
+
+    return {
+      totals: t,
+      avgs: {
+        ppg: (t.pts/count).toFixed(1), 
+        rpg: (t.reb/count).toFixed(1), 
+        apg: (t.ast/count).toFixed(1),
+        spg: (t.stl/count).toFixed(1), 
+        topg: (t.to/count).toFixed(1),
+        pfpg: (t.pf/count).toFixed(1),
+        ftPct: pct(t.ftm, t.fta), fg2Pct: pct(t.fg2m, t.fg2a), fg3Pct: pct(t.fg3m, t.fg3a)
+      },
+      record: `${currentSeasonGames.filter(g=>g.result==='W').length}-${currentSeasonGames.filter(g=>g.result==='L').length}`
+    };
+  }, [currentSeasonGames]);
+
+  const sortedGames = useMemo(() => {
+    let list = [...currentSeasonGames];
+    list.sort((a, b) => {
+      let va = a[sortConfig.key], vb = b[sortConfig.key];
+      if (sortConfig.key !== 'opponent' && sortConfig.key !== 'result') {
+         va = Number(va)||0; vb = Number(vb)||0;
+      }
+      if (va < vb) return sortConfig.direction === 'ascending' ? -1 : 1;
+      if (va > vb) return sortConfig.direction === 'ascending' ? 1 : -1;
+      return 0;
+    });
+    return list;
+  }, [currentSeasonGames, sortConfig]);
+
+  const handleSort = (key) => {
+    setSortConfig({
+      key,
+      direction: (sortConfig.key === key && sortConfig.direction === 'ascending') ? 'descending' : 'ascending'
+    });
+  };
+
+  if (authLoading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="animate-spin text-slate-400"/></div>;
+
+  // Show Login Screen if no user
+  if (!user) {
+      return <LoginScreen onLogin={handleLogin} loading={loginLoading} />;
+  }
+
+  // Dashboard View
+  return (
+    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-20">
+      <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
+
+      <header className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          
+          {/* Top Row: Icon + Player Name */}
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+            <div className="flex items-center gap-3">
+                <div className="bg-orange-500 p-2 rounded-lg text-white"><Trophy size={20} /></div>
+                <div>
+                {isEditingName ? (
+                    <div className="flex items-center gap-2">
+                        <input 
+                        autoFocus 
+                        className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" 
+                        value={playerName} 
+                        onChange={(e) => setPlayerName(e.target.value)} 
+                        onBlur={saveSharedName}
+                        />
+                        <button onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full"><Check size={16}/></button>
+                    </div>
+                ) : (
+                    <h1 onClick={() => setIsEditingName(true)} className="text-xl font-bold flex items-center gap-2 cursor-pointer">
+                    {playerName} <Edit2 size={12} className="text-gray-300"/>
+                    </h1>
+                )}
+                </div>
+            </div>
+            
+            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>
+          </div>
+
+          {/* Controls Row: Seasons + Actions */}
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              
+             {/* Season Selector */}
+             <div className="flex items-center bg-slate-100 rounded-lg p-1">
+                 <select 
+                   value={activeSeasonId} 
+                   onChange={handleSeasonChange}
+                   className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1"
+                 >
+                     <option value="all_time" className="font-bold">Lifetime Stats (All)</option>
+                     {seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                 </select>
+                 <button 
+                   onClick={() => setIsSeasonModalOpen(true)}
+                   className="p-1 hover:bg-white rounded shadow-sm text-slate-500"
+                   title="New Season"
+                 >
+                     <Plus size={14} />
+                 </button>
+             </div>
+
+             <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+            <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
+            <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
+            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
+            
+            {/* LOGOUT BUTTON */}
+            <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+            <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out">
+                <LogOut size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        
+        {/* Mobile Buttons */}
+        <div className="sm:hidden grid grid-cols-3 gap-2">
+            <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-xs font-bold"><Upload size={14}/> Import</button>
+            <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-xs font-bold"><Download size={14}/> Export</button>
+            <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 text-red-500 rounded-lg text-xs font-bold"><LogOut size={14}/> Logout</button>
+        </div>
+
+        {/* Dashboard */}
+        {dataLoading ? (
+            <div className="text-center py-10"><Loader2 className="animate-spin mx-auto text-orange-500"/></div>
+        ) : stats ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-slate-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Games</div>
+                <div className="text-2xl font-bold">{currentSeasonGames.length} <span className="text-xs text-gray-400 font-normal">({stats.record})</span></div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-orange-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">PPG</div>
+                <div className="text-2xl font-bold">{stats.avgs.ppg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-blue-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">RPG</div>
+                <div className="text-2xl font-bold">{stats.avgs.rpg} <span className="text-[10px] text-gray-400 block -mt-1">{stats.totals.oreb} OFF / {stats.totals.dreb} DEF</span></div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-green-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">APG</div>
+                <div className="text-2xl font-bold">{stats.avgs.apg}</div>
+             </div>
+             
+             {/* NEW STATS ROW */}
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Steals</div>
+                <div className="text-2xl font-bold">{stats.avgs.spg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-400">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Turnovers</div>
+                <div className="text-2xl font-bold">{stats.avgs.topg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-yellow-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Fouls</div>
+                <div className="text-2xl font-bold">{stats.avgs.pfpg}</div>
+             </div>
+             
+             <div className="col-span-2 md:col-span-1 bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-600 flex flex-col justify-center">
+                <div className="flex items-center gap-2 mb-1 text-red-600"><Target size={12}/><span className="text-[10px] font-bold uppercase">Shooting</span></div>
+                <div className="grid grid-cols-3 gap-2 text-center divide-x">
+                   <div><div className="text-lg font-bold">{stats.avgs.ftPct}%</div><div className="text-[9px] uppercase text-gray-400">FT</div></div>
+                   <div><div className="text-lg font-bold">{stats.avgs.fg2Pct}%</div><div className="text-[9px] uppercase text-gray-400">2PT</div></div>
+                   <div><div className="text-lg font-bold">{stats.avgs.fg3Pct}%</div><div className="text-[9px] uppercase text-gray-400">3PT</div></div>
+                </div>
+             </div>
+          </div>
+        ) : (
+          <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-xl">
+              <Activity className="mx-auto mb-2 opacity-50"/>
+              <p className="mb-4">No games in {seasons.find(s => s.id === activeSeasonId)?.name || 'this view'}.</p>
+              <div className="text-sm text-blue-600 opacity-75">
+                  <p>Check "Default Season" or Import CSV.</p>
+              </div>
+          </div>
+        )}
+
+        {/* List */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs text-gray-500 uppercase border-b border-slate-200">
+              <tr>
+                {[
+                  {k:'date',l:'Date'},{k:'opponent',l:'Opp'},{k:'result',l:'W/L'},{k:'pts',l:'PTS'},
+                  {k:'ftm',l:'FT'},{k:'fg2m',l:'2PT'},{k:'fg3m',l:'3PT'},
+                  {k:'oreb',l:'ORB'},{k:'dreb',l:'DRB'},{k:'reb',l:'REB'},
+                  {k:'ast',l:'AST'},{k:'stl',l:'STL'},{k:'blk',l:'BLK'},{k:'to',l:'TO'},{k:'pf',l:'PF'}
+                ].map(c => (
+                  <th key={c.k} className="px-3 py-3 whitespace-nowrap cursor-pointer hover:bg-slate-100" onClick={() => handleSort(c.k)}>
+                    <div className="flex items-center gap-1">{c.l} {sortConfig.key===c.k && (sortConfig.direction==='ascending' ? <ChevronUp size={10}/> : <ChevronDown size={10}/>)}</div>
+                  </th>
+                ))}
+                <th className="px-3 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sortedGames.map(g => (
+                <tr key={g.id} onClick={() => openEdit(g)} className="hover:bg-slate-50 cursor-pointer">
+                  <td className="px-3 py-3 font-medium whitespace-nowrap">{g.date}</td>
+                  <td className="px-3 py-3 truncate max-w-[100px]">{g.opponent}</td>
+                  <td className="px-3 py-3"><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${g.result==='W'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{g.result}</span> <span className="text-[10px] text-gray-400">{g.score}</span></td>
+                  <td className="px-3 py-3 font-bold">{g.pts}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.ftm}-{g.fta}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg2m}-{g.fg2a}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg3m}-{g.fg3a}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.oreb}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.dreb}</td>
+                  <td className="px-3 py-3 font-bold text-blue-700 bg-blue-50">{g.reb}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.ast}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.stl}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.blk}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.to}</td>
+                  <td className="px-3 py-3 font-bold text-gray-600">{g.pf}</td>
+                  <td className="px-3 py-3 text-right flex items-center justify-end gap-2">
+                    {g.videoUrl && (
+                        <a 
+                           href={g.videoUrl} 
+                           target="_blank" 
+                           rel="noreferrer"
+                           onClick={(e) => e.stopPropagation()}
+                           className="text-blue-500 hover:text-blue-700 p-1 bg-blue-50 rounded"
+                           title="Watch Game Video"
+                        >
+                           <Video size={16} />
+                        </a>
+                    )}
+                    <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      {/* Edit Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="p-4 border-b flex justify-between items-center sticky top-0 bg-white z-10">
+              <h3 className="font-bold text-lg">{editingGame ? 'Edit Game' : 'Add Game'}</h3>
+              <button onClick={() => setIsModalOpen(false)}><X size={20} className="text-gray-400" /></button>
+            </div>
+            <form onSubmit={saveGame} className="p-4 space-y-4">
+              {/* Basic Fields */}
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Date</label><input required type="date" name="date" value={formData.date} onChange={handleInput} className="w-full border rounded p-2"/></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Opponent</label><input required type="text" name="opponent" value={formData.opponent} onChange={handleInput} className="w-full border rounded p-2"/></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Result</label><select name="result" value={formData.result} onChange={handleInput} className="w-full border rounded p-2"><option value="W">Win</option><option value="L">Loss</option></select></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Score</label><input type="text" name="score" value={formData.score} onChange={handleInput} placeholder="50-48" className="w-full border rounded p-2"/></div>
+              </div>
+
+              {/* Shot Chart */}
+              <div className="bg-slate-50 p-3 rounded-lg space-y-2">
+                <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold uppercase text-gray-500">Shot Tracking</span> <span className="text-[10px] bg-orange-100 text-orange-700 px-2 rounded font-bold">Total: {formData.pts} PTS</span></div>
+                {[{l:'Free Throw (1pt)', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
+                  <div key={row.m} className="flex items-center gap-2 text-sm bg-white p-2 rounded border border-slate-100">
+                    <div className="w-24 font-bold text-gray-600 text-xs">{row.l}</div>
+                    <div className="flex-1"><span className="text-[9px] text-green-600 block uppercase font-bold">Made</span><input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1 font-bold text-lg text-center"/></div>
+                    <div className="flex-1"><span className="text-[9px] text-red-400 block uppercase font-bold">Missed</span><input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1 font-bold text-lg text-center text-red-500"/></div>
+                    <div className="w-10 text-center"><span className="text-[9px] text-gray-400 block uppercase">Att</span><div className="font-mono text-gray-500 mt-1 font-bold">{formData[row.a]}</div></div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Off. Reb</label><input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Def. Reb</label><input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                 <div><label className="text-[10px] font-bold text-blue-500 uppercase">Total Reb</label><div className="w-full bg-blue-50 border border-blue-100 rounded p-2 text-center font-bold text-blue-700">{formData.reb}</div></div>
+              </div>
+              
+              <div className="grid grid-cols-5 gap-2">
+                 {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
+                   <div key={s.n}><label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label><input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border rounded p-2 text-center font-bold text-gray-700"/></div>
+                 ))}
+              </div>
+
+              <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase">Game Video URL</label>
+                  <input type="url" name="videoUrl" value={formData.videoUrl} onChange={handleInput} placeholder="https://drive.google.com/..." className="w-full border rounded p-2 text-sm text-blue-600"/>
+              </div>
+
+              <div><label className="text-[10px] font-bold text-gray-500 uppercase">Notes</label><textarea rows="2" name="notes" value={formData.notes} onChange={handleInput} className="w-full border rounded p-2 text-sm"/></div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-medium">Cancel</button>
+                <button type="submit" className="px-6 py-2 bg-orange-600 text-white font-bold rounded shadow hover:bg-orange-700">Save Game</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Season Create Modal */}
+      {isSeasonModalOpen && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+             <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+                 <h3 className="font-bold text-lg mb-4">Create New Season</h3>
+                 <input 
+                    autoFocus
+                    type="text" 
+                    placeholder="e.g. Summer League 2024"
+                    className="w-full border rounded p-2 mb-4"
+                    value={newSeasonName}
+                    onChange={(e) => setNewSeasonName(e.target.value)}
+                 />
+                 <div className="flex justify-end gap-2">
+                     <button onClick={() => setIsSeasonModalOpen(false)} className="px-4 py-2 text-gray-600">Cancel</button>
+                     <button onClick={handleCreateSeason} className="px-4 py-2 bg-orange-600 text-white rounded font-bold">Create</button>
+                 </div>
+             </div>
+          </div>
+      )}
+
+      {/* Delete Prompt */}
+      {gameToDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+           <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+             <h3 className="font-bold text-lg text-red-600 flex items-center gap-2"><Layout/> Delete Game?</h3>
+             <p className="text-gray-600 my-4 text-sm">Are you sure? This cannot be undone.</p>
+             <div className="flex justify-end gap-2">
+               <button onClick={() => setGameToDelete(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Cancel</button>
+               <button onClick={deleteGame} className="px-4 py-2 bg-red-600 text-white rounded font-bold">Delete</button>
+             </div>
+           </div>
+        </div>
+      )}
+
+      <div className="text-center text-[10px] text-gray-300 pb-2">v22.0 - Multi-User Enabled</div>
+    </div>
+  );
+};
+
+// Wrap the main app in the Error Boundary
+const App = () => {
+    return (
+        <ErrorBoundary>
+            <BasketballTrackerContent />
+        </ErrorBoundary>
+    );
+};
+
+export default App;
