@@ -91,7 +91,7 @@ const BasketballTrackerContent = () => {
   const [gameToDelete, setGameToDelete] = useState(null);
   const [editingGame, setEditingGame] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
-  const [playerName, setPlayerName] = useState('Name'); // Default set to 'Name'
+  const [playerName, setPlayerName] = useState('Name');
   const [isEditingName, setIsEditingName] = useState(false);
 
   // Form
@@ -142,7 +142,7 @@ const BasketballTrackerContent = () => {
     init();
   }, []);
 
-  // --- 2. Data Sync (User Private Cloud) ---
+  // --- 2. Data Sync ---
   useEffect(() => {
     if (!user || !fb.current.db) {
         setAllGames([]);
@@ -218,7 +218,6 @@ const BasketballTrackerContent = () => {
       });
   }, [allGames, activeSeasonId]);
 
-
   // --- Database Helper ---
   const getUserRef = (docId) => {
       if (!user || !fb.current.db) return null;
@@ -226,7 +225,6 @@ const BasketballTrackerContent = () => {
   };
 
   // --- Actions ---
-
   const handleCreateSeason = async (e) => {
       e.preventDefault();
       if (!newSeasonName.trim() || !user) return;
@@ -249,31 +247,25 @@ const BasketballTrackerContent = () => {
       }
   };
 
-  // --- NEW DELETE SEASON FEATURE ---
+  // --- DELETE SEASON FEATURE ---
   const handleDeleteSeason = async () => {
-      // 1. Safety check
       if (activeSeasonId === 'all_time') return;
       const seasonToDelete = seasons.find(s => s.id === activeSeasonId);
       if (!seasonToDelete) return;
 
-      // 2. Confirm with user
       if (!window.confirm(`Are you sure you want to delete "${seasonToDelete.name}"?\n\nThis will remove the season from your list. Games will be hidden.`)) {
           return;
       }
 
-      // 3. Remove from list
       const newSeasonList = seasons.filter(s => s.id !== activeSeasonId);
       
-      // 4. Ensure there is always at least one season (create default if empty)
       if (newSeasonList.length === 0) {
           newSeasonList.push({ id: 'default', name: 'Default Season' });
       }
 
-      // 5. Update Local State
       setSeasons(newSeasonList);
-      setActiveSeasonId('all_time'); // Switch to safe view
+      setActiveSeasonId('all_time'); 
 
-      // 6. Update Database
       if (user) {
           const ref = getUserRef('_SEASONS_');
           await setDoc(ref, { 
@@ -500,4 +492,351 @@ const BasketballTrackerContent = () => {
     const add = (a, b) => (Number(a)||0) + (Number(b)||0);
     const t = currentSeasonGames.reduce((acc, g) => ({
       pts: add(acc.pts, g.pts), reb: add(acc.reb, g.reb), ast: add(acc.ast, g.ast),
-      oreb: add(acc.oreb, g.oreb),
+      oreb: add(acc.oreb, g.oreb), dreb: add(acc.dreb, g.dreb),
+      stl: add(acc.stl, g.stl), blk: add(acc.blk, g.blk),
+      to: add(acc.to, g.to), pf: add(acc.pf, g.pf),
+      ftm: add(acc.ftm, g.ftm), fta: add(acc.fta, g.fta),
+      fg2m: add(acc.fg2m, g.fg2m), fg2a: add(acc.fg2a, g.fg2a),
+      fg3m: add(acc.fg3m, g.fg3m), fg3a: add(acc.fg3a, g.fg3a),
+    }), { pts:0, reb:0, ast:0, oreb:0, dreb:0, stl:0, blk:0, to:0, pf:0, ftm:0, fta:0, fg2m:0, fg2a:0, fg3m:0, fg3a:0 });
+
+    const pct = (m, a) => a > 0 ? ((m/a)*100).toFixed(1) : '0.0';
+
+    return {
+      totals: t,
+      avgs: {
+        ppg: (t.pts/count).toFixed(1), 
+        rpg: (t.reb/count).toFixed(1), 
+        apg: (t.ast/count).toFixed(1),
+        spg: (t.stl/count).toFixed(1), 
+        topg: (t.to/count).toFixed(1),
+        pfpg: (t.pf/count).toFixed(1),
+        ftPct: pct(t.ftm, t.fta), fg2Pct: pct(t.fg2m, t.fg2a), fg3Pct: pct(t.fg3m, t.fg3a)
+      },
+      record: `${currentSeasonGames.filter(g=>g.result==='W').length}-${currentSeasonGames.filter(g=>g.result==='L').length}`
+    };
+  }, [currentSeasonGames]);
+
+  const sortedGames = useMemo(() => {
+    let list = [...currentSeasonGames];
+    list.sort((a, b) => {
+      let va = a[sortConfig.key], vb = b[sortConfig.key];
+      if (sortConfig.key !== 'opponent' && sortConfig.key !== 'result') {
+         va = Number(va)||0; vb = Number(vb)||0;
+      }
+      if (va < vb) return sortConfig.direction === 'ascending' ? -1 : 1;
+      if (va > vb) return sortConfig.direction === 'ascending' ? 1 : -1;
+      return 0;
+    });
+    return list;
+  }, [currentSeasonGames, sortConfig]);
+
+  const handleSort = (key) => {
+    setSortConfig({
+      key,
+      direction: (sortConfig.key === key && sortConfig.direction === 'ascending') ? 'descending' : 'ascending'
+    });
+  };
+
+  if (authLoading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="animate-spin text-slate-400"/></div>;
+
+  if (!user) {
+      return <LoginScreen onLogin={handleLogin} loading={loginLoading} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-20">
+      <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
+
+      <header className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          
+          <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+            <div className="flex items-center gap-3">
+                <div className="bg-orange-500 p-2 rounded-lg text-white"><Trophy size={20} /></div>
+                <div>
+                {isEditingName ? (
+                    <div className="flex items-center gap-2">
+                        <input 
+                        autoFocus 
+                        className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" 
+                        value={playerName} 
+                        onChange={(e) => setPlayerName(e.target.value)} 
+                        onBlur={saveSharedName}
+                        />
+                        <button onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full"><Check size={16}/></button>
+                    </div>
+                ) : (
+                    <h1 onClick={() => setIsEditingName(true)} className="text-xl font-bold flex items-center gap-2 cursor-pointer">
+                    {playerName} <Edit2 size={12} className="text-gray-300"/>
+                    </h1>
+                )}
+                </div>
+            </div>
+            
+            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+             <div className="flex items-center bg-slate-100 rounded-lg p-1 gap-1">
+                 <select 
+                   value={activeSeasonId} 
+                   onChange={handleSeasonChange}
+                   className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1"
+                 >
+                     <option value="all_time" className="font-bold">Lifetime Stats (All)</option>
+                     {seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                 </select>
+                 
+                 <button 
+                   onClick={() => setIsSeasonModalOpen(true)}
+                   className="p-1 hover:bg-white rounded shadow-sm text-slate-500"
+                   title="New Season"
+                 >
+                     <Plus size={14} />
+                 </button>
+
+                 {activeSeasonId !== 'all_time' && (
+                    <button 
+                      onClick={handleDeleteSeason}
+                      className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors"
+                      title="Delete Current Season"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                 )}
+             </div>
+
+             <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+
+            <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
+            <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
+            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
+            
+            <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+            <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out">
+                <LogOut size={18} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+        <div className="sm:hidden grid grid-cols-3 gap-2">
+            <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-xs font-bold"><Upload size={14}/> Import</button>
+            <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-xs font-bold"><Download size={14}/> Export</button>
+            <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 text-red-500 rounded-lg text-xs font-bold"><LogOut size={14}/> Logout</button>
+        </div>
+
+        {dataLoading ? (
+            <div className="text-center py-10"><Loader2 className="animate-spin mx-auto text-orange-500"/></div>
+        ) : stats ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-slate-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Games</div>
+                <div className="text-2xl font-bold">{currentSeasonGames.length} <span className="text-xs text-gray-400 font-normal">({stats.record})</span></div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-orange-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">PPG</div>
+                <div className="text-2xl font-bold">{stats.avgs.ppg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-blue-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">RPG</div>
+                <div className="text-2xl font-bold">{stats.avgs.rpg} <span className="text-[10px] text-gray-400 block -mt-1">{stats.totals.oreb} OFF / {stats.totals.dreb} DEF</span></div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-green-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">APG</div>
+                <div className="text-2xl font-bold">{stats.avgs.apg}</div>
+             </div>
+             
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Steals</div>
+                <div className="text-2xl font-bold">{stats.avgs.spg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-400">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Turnovers</div>
+                <div className="text-2xl font-bold">{stats.avgs.topg}</div>
+             </div>
+             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-yellow-500">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Fouls</div>
+                <div className="text-2xl font-bold">{stats.avgs.pfpg}</div>
+             </div>
+             
+             <div className="col-span-2 md:col-span-1 bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-600 flex flex-col justify-center">
+                <div className="flex items-center gap-2 mb-1 text-red-600"><Target size={12}/><span className="text-[10px] font-bold uppercase">Shooting</span></div>
+                <div className="grid grid-cols-3 gap-2 text-center divide-x">
+                   <div><div className="text-lg font-bold">{stats.avgs.ftPct}%</div><div className="text-[9px] uppercase text-gray-400">FT</div></div>
+                   <div><div className="text-lg font-bold">{stats.avgs.fg2Pct}%</div><div className="text-[9px] uppercase text-gray-400">2PT</div></div>
+                   <div><div className="text-lg font-bold">{stats.avgs.fg3Pct}%</div><div className="text-[9px] uppercase text-gray-400">3PT</div></div>
+                </div>
+             </div>
+          </div>
+        ) : (
+          <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-xl">
+              <Activity className="mx-auto mb-2 opacity-50"/>
+              <p className="mb-4">No games in {seasons.find(s => s.id === activeSeasonId)?.name || 'this view'}.</p>
+              <div className="text-sm text-blue-600 opacity-75">
+                  <p>Check "Default Season" or Import CSV.</p>
+              </div>
+          </div>
+        )}
+
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-xs text-gray-500 uppercase border-b border-slate-200">
+              <tr>
+                {[
+                  {k:'date',l:'Date'},{k:'opponent',l:'Opp'},{k:'result',l:'W/L'},{k:'pts',l:'PTS'},
+                  {k:'ftm',l:'FT'},{k:'fg2m',l:'2PT'},{k:'fg3m',l:'3PT'},
+                  {k:'oreb',l:'ORB'},{k:'dreb',l:'DRB'},{k:'reb',l:'REB'},
+                  {k:'ast',l:'AST'},{k:'stl',l:'STL'},{k:'blk',l:'BLK'},{k:'to',l:'TO'},{k:'pf',l:'PF'}
+                ].map(c => (
+                  <th key={c.k} className="px-3 py-3 whitespace-nowrap cursor-pointer hover:bg-slate-100" onClick={() => handleSort(c.k)}>
+                    <div className="flex items-center gap-1">{c.l} {sortConfig.key===c.k && (sortConfig.direction==='ascending' ? <ChevronUp size={10}/> : <ChevronDown size={10}/>)}</div>
+                  </th>
+                ))}
+                <th className="px-3 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {sortedGames.map(g => (
+                <tr key={g.id} onClick={() => openEdit(g)} className="hover:bg-slate-50 cursor-pointer">
+                  <td className="px-3 py-3 font-medium whitespace-nowrap">{g.date}</td>
+                  <td className="px-3 py-3 truncate max-w-[100px]">{g.opponent}</td>
+                  <td className="px-3 py-3"><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${g.result==='W'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{g.result}</span> <span className="text-[10px] text-gray-400">{g.score}</span></td>
+                  <td className="px-3 py-3 font-bold">{g.pts}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.ftm}-{g.fta}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg2m}-{g.fg2a}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg3m}-{g.fg3a}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.oreb}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.dreb}</td>
+                  <td className="px-3 py-3 font-bold text-blue-700 bg-blue-50">{g.reb}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.ast}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.stl}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.blk}</td>
+                  <td className="px-3 py-3 text-gray-500">{g.to}</td>
+                  <td className="px-3 py-3 font-bold text-gray-600">{g.pf}</td>
+                  <td className="px-3 py-3 text-right flex items-center justify-end gap-2">
+                    {g.videoUrl && (
+                        <a 
+                           href={g.videoUrl} 
+                           target="_blank" 
+                           rel="noreferrer"
+                           onClick={(e) => e.stopPropagation()}
+                           className="text-blue-500 hover:text-blue-700 p-1 bg-blue-50 rounded"
+                           title="Watch Game Video"
+                        >
+                           <Video size={16} />
+                        </a>
+                    )}
+                    <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </main>
+
+      {isModalOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="p-4 border-b flex justify-between items-center sticky top-0 bg-white z-10">
+              <h3 className="font-bold text-lg">{editingGame ? 'Edit Game' : 'Add Game'}</h3>
+              <button onClick={() => setIsModalOpen(false)}><X size={20} className="text-gray-400" /></button>
+            </div>
+            <form onSubmit={saveGame} className="p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Date</label><input required type="date" name="date" value={formData.date} onChange={handleInput} className="w-full border rounded p-2"/></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Opponent</label><input required type="text" name="opponent" value={formData.opponent} onChange={handleInput} className="w-full border rounded p-2"/></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Result</label><select name="result" value={formData.result} onChange={handleInput} className="w-full border rounded p-2"><option value="W">Win</option><option value="L">Loss</option></select></div>
+                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Score</label><input type="text" name="score" value={formData.score} onChange={handleInput} placeholder="50-48" className="w-full border rounded p-2"/></div>
+              </div>
+
+              <div className="bg-slate-50 p-3 rounded-lg space-y-2">
+                <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold uppercase text-gray-500">Shot Tracking</span> <span className="text-[10px] bg-orange-100 text-orange-700 px-2 rounded font-bold">Total: {formData.pts} PTS</span></div>
+                {[{l:'Free Throw (1pt)', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
+                  <div key={row.m} className="flex items-center gap-2 text-sm bg-white p-2 rounded border border-slate-100">
+                    <div className="w-24 font-bold text-gray-600 text-xs">{row.l}</div>
+                    <div className="flex-1"><span className="text-[9px] text-green-600 block uppercase font-bold">Made</span><input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1 font-bold text-lg text-center"/></div>
+                    <div className="flex-1"><span className="text-[9px] text-red-400 block uppercase font-bold">Missed</span><input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1 font-bold text-lg text-center text-red-500"/></div>
+                    <div className="w-10 text-center"><span className="text-[9px] text-gray-400 block uppercase">Att</span><div className="font-mono text-gray-500 mt-1 font-bold">{formData[row.a]}</div></div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Off. Reb</label><input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Def. Reb</label><input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                 <div><label className="text-[10px] font-bold text-blue-500 uppercase">Total Reb</label><div className="w-full bg-blue-50 border border-blue-100 rounded p-2 text-center font-bold text-blue-700">{formData.reb}</div></div>
+              </div>
+              
+              <div className="grid grid-cols-5 gap-2">
+                 {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
+                   <div key={s.n}><label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label><input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border rounded p-2 text-center font-bold text-gray-700"/></div>
+                 ))}
+              </div>
+
+              <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase">Game Video URL</label>
+                  <input type="url" name="videoUrl" value={formData.videoUrl} onChange={handleInput} placeholder="https://drive.google.com/..." className="w-full border rounded p-2 text-sm text-blue-600"/>
+              </div>
+
+              <div><label className="text-[10px] font-bold text-gray-500 uppercase">Notes</label><textarea rows="2" name="notes" value={formData.notes} onChange={handleInput} className="w-full border rounded p-2 text-sm"/></div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-medium">Cancel</button>
+                <button type="submit" className="px-6 py-2 bg-orange-600 text-white font-bold rounded shadow hover:bg-orange-700">Save Game</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isSeasonModalOpen && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+             <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+                 <h3 className="font-bold text-lg mb-4">Create New Season</h3>
+                 <input 
+                    autoFocus
+                    type="text" 
+                    placeholder="e.g. Summer League 2024"
+                    className="w-full border rounded p-2 mb-4"
+                    value={newSeasonName}
+                    onChange={(e) => setNewSeasonName(e.target.value)}
+                 />
+                 <div className="flex justify-end gap-2">
+                     <button onClick={() => setIsSeasonModalOpen(false)} className="px-4 py-2 text-gray-600">Cancel</button>
+                     <button onClick={handleCreateSeason} className="px-4 py-2 bg-orange-600 text-white rounded font-bold">Create</button>
+                 </div>
+             </div>
+          </div>
+      )}
+
+      {gameToDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+           <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+             <h3 className="font-bold text-lg text-red-600 flex items-center gap-2"><Layout/> Delete Game?</h3>
+             <p className="text-gray-600 my-4 text-sm">Are you sure? This cannot be undone.</p>
+             <div className="flex justify-end gap-2">
+               <button onClick={() => setGameToDelete(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Cancel</button>
+               <button onClick={deleteGame} className="px-4 py-2 bg-red-600 text-white rounded font-bold">Delete</button>
+             </div>
+           </div>
+        </div>
+      )}
+
+      <div className="text-center text-[10px] text-gray-300 pb-2">v22.1 - Delete Season Added</div>
+    </div>
+  );
+};
+
+const App = () => {
+    return (
+        <ErrorBoundary>
+            <BasketballTrackerContent />
+        </ErrorBoundary>
+    );
+};
+
+export default App;
