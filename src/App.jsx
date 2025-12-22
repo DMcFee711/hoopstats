@@ -19,7 +19,7 @@ import {
 import { 
   Trophy, Plus, Trash2, X, Activity, Download, Upload, 
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
-  Video, LogOut, LogIn, Layout, Pencil
+  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon
 } from 'lucide-react';
 
 // --- Error Boundary ---
@@ -77,6 +77,10 @@ const BasketballTrackerContent = () => {
   const [authLoading, setAuthLoading] = useState(true); 
   const [loginLoading, setLoginLoading] = useState(false); 
   
+  // Shared Mode State
+  const [sharedUid, setSharedUid] = useState(null);
+  const [isReadOnly, setIsReadOnly] = useState(false);
+
   const [allGames, setAllGames] = useState([]); 
   const [dataLoading, setDataLoading] = useState(false);
   
@@ -129,10 +133,20 @@ const BasketballTrackerContent = () => {
         
         fb.current = { auth, db };
 
-        onAuthStateChanged(auth, (u) => {
-          setUser(u);
-          setAuthLoading(false);
-        });
+        // CHECK URL FOR SHARED USER
+        const queryParams = new URLSearchParams(window.location.search);
+        const uidFromUrl = queryParams.get('uid');
+
+        if (uidFromUrl) {
+            setSharedUid(uidFromUrl);
+            setIsReadOnly(true);
+            setAuthLoading(false); // Skip auth check if viewing share
+        } else {
+            onAuthStateChanged(auth, (u) => {
+                setUser(u);
+                setAuthLoading(false);
+            });
+        }
 
       } catch (e) {
         console.error("Init Error:", e);
@@ -144,15 +158,18 @@ const BasketballTrackerContent = () => {
 
   // --- 2. Data Sync ---
   useEffect(() => {
-    if (!user || !fb.current.db) {
-        setAllGames([]);
+    // We load data if we have a logged in user OR a shared UID
+    const targetUid = sharedUid || (user ? user.uid : null);
+    
+    if (!targetUid || !fb.current.db) {
+        if (!targetUid) setAllGames([]);
         return;
     }
     
     setDataLoading(true);
     const { db } = fb.current;
     
-    const q = query(collection(db, 'users', user.uid, 'games'));
+    const q = query(collection(db, 'users', targetUid, 'games'));
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const loadedGames = [];
@@ -179,11 +196,15 @@ const BasketballTrackerContent = () => {
       setDataLoading(false);
     }, (err) => {
       console.error("Sync Error", err);
+      // If permission denied (Grandma doesn't have rules access), this will fire
+      if (err.code === 'permission-denied') {
+          alert("This profile is private.");
+      }
       setDataLoading(false);
     });
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, sharedUid]);
 
   // --- Auth Actions ---
   const handleLogin = async () => {
@@ -203,10 +224,19 @@ const BasketballTrackerContent = () => {
       if (!fb.current.auth) return;
       try {
           await signOut(fb.current.auth);
-          setAllGames([]); 
+          // If we were viewing our own, clear it.
+          // If we are in shared mode, reload page to clear query params
+          window.location.href = window.location.origin;
       } catch (error) {
           console.error("Logout Failed", error);
       }
+  };
+
+  const copyShareLink = () => {
+      if (!user) return;
+      const url = `${window.location.origin}?uid=${user.uid}`;
+      navigator.clipboard.writeText(url);
+      alert("Link copied! Send it to Grandma.");
   };
 
   // --- Derived State ---
@@ -220,14 +250,15 @@ const BasketballTrackerContent = () => {
 
   // --- Database Helper ---
   const getUserRef = (docId) => {
-      if (!user || !fb.current.db) return null;
+      // Prevent writes in Read Only mode
+      if (isReadOnly || !user || !fb.current.db) return null;
       return doc(fb.current.db, 'users', user.uid, 'games', docId);
   };
 
   // --- Actions ---
   const handleCreateSeason = async (e) => {
       e.preventDefault();
-      if (!newSeasonName.trim() || !user) return;
+      if (!newSeasonName.trim() || isReadOnly) return;
 
       const newId = `s_${Date.now()}`;
       const newSeasonList = [...seasons, { id: newId, name: newSeasonName }];
@@ -247,9 +278,8 @@ const BasketballTrackerContent = () => {
       }
   };
 
-  // --- RENAME SEASON FEATURE ---
   const handleRenameSeason = async () => {
-      if (activeSeasonId === 'all_time') return;
+      if (activeSeasonId === 'all_time' || isReadOnly) return;
       const currentSeason = seasons.find(s => s.id === activeSeasonId);
       if (!currentSeason) return;
 
@@ -262,15 +292,12 @@ const BasketballTrackerContent = () => {
 
       setSeasons(updatedSeasons);
 
-      if (user) {
-           const ref = getUserRef('_SEASONS_');
-           await setDoc(ref, { seasons: updatedSeasons }, { merge: true });
-      }
+      const ref = getUserRef('_SEASONS_');
+      if (ref) await setDoc(ref, { seasons: updatedSeasons }, { merge: true });
   };
 
-  // --- DELETE SEASON FEATURE ---
   const handleDeleteSeason = async () => {
-      if (activeSeasonId === 'all_time') return;
+      if (activeSeasonId === 'all_time' || isReadOnly) return;
       const seasonToDelete = seasons.find(s => s.id === activeSeasonId);
       if (!seasonToDelete) return;
 
@@ -287,20 +314,20 @@ const BasketballTrackerContent = () => {
       setSeasons(newSeasonList);
       setActiveSeasonId('all_time'); 
 
-      if (user) {
-          const ref = getUserRef('_SEASONS_');
-          await setDoc(ref, { 
-              seasons: newSeasonList,
-              activeSeasonId: 'all_time'
-          }, { merge: true });
-      }
+      const ref = getUserRef('_SEASONS_');
+      if (ref) await setDoc(ref, { 
+          seasons: newSeasonList,
+          activeSeasonId: 'all_time'
+      }, { merge: true });
   };
 
   const handleSeasonChange = async (e) => {
       const newId = e.target.value;
       setActiveSeasonId(newId);
       
-      if (newId !== 'all_time') {
+      // We don't save "Active Season" preference in Read Only mode, 
+      // just let the user browse
+      if (!isReadOnly && newId !== 'all_time') {
            const ref = getUserRef('_SEASONS_');
            if (ref) await setDoc(ref, { activeSeasonId: newId }, { merge: true });
       }
@@ -331,7 +358,7 @@ const BasketballTrackerContent = () => {
 
   const saveGame = async (e) => {
     e.preventDefault();
-    if (!user) return;
+    if (isReadOnly) return;
     
     const gameId = editingGame ? String(editingGame) : String(Date.now());
     const targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
@@ -355,7 +382,7 @@ const BasketballTrackerContent = () => {
   };
 
   const deleteGame = async () => {
-    if (!gameToDelete || !user) return;
+    if (!gameToDelete || isReadOnly) return;
     const ref = getUserRef(String(gameToDelete));
     if (ref) {
         await deleteDoc(ref);
@@ -380,6 +407,12 @@ const BasketballTrackerContent = () => {
   };
 
   const openEdit = (g) => {
+    // In Read Only mode, clicking a row opens the video (if exists) or does nothing
+    if (isReadOnly) {
+        if (g.videoUrl) window.open(g.videoUrl, '_blank');
+        return;
+    }
+
     setEditingGame(g.id);
     let d = { ...initialFormState, ...g };
     if (!d.ftmiss) d.ftmiss = Math.max(0, (d.fta||0) - (d.ftm||0));
@@ -391,7 +424,7 @@ const BasketballTrackerContent = () => {
 
   const handleFileUpload = async (event) => {
     const file = event.target.files[0];
-    if (!file || !user) return;
+    if (!file || isReadOnly) return;
 
     const reader = new FileReader();
     reader.onload = async (e) => {
@@ -561,13 +594,22 @@ const BasketballTrackerContent = () => {
 
   if (authLoading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="animate-spin text-slate-400"/></div>;
 
-  if (!user) {
+  // Show Login Screen if no user and not in read-only mode
+  if (!user && !isReadOnly) {
       return <LoginScreen onLogin={handleLogin} loading={loginLoading} />;
   }
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-20">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
+
+      {/* READ ONLY BANNER */}
+      {isReadOnly && (
+          <div className="bg-orange-600 text-white text-center py-2 text-sm font-bold flex items-center justify-center gap-2">
+              <LinkIcon size={14}/> Viewing Shared Profile (Read Only)
+              <a href="/" className="ml-4 underline text-white/80 font-normal">Create Your Own</a>
+          </div>
+      )}
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -576,7 +618,7 @@ const BasketballTrackerContent = () => {
             <div className="flex items-center gap-3">
                 <div className="bg-orange-500 p-2 rounded-lg text-white"><Trophy size={20} /></div>
                 <div>
-                {isEditingName ? (
+                {isEditingName && !isReadOnly ? (
                     <div className="flex items-center gap-2">
                         <input 
                         autoFocus 
@@ -588,14 +630,14 @@ const BasketballTrackerContent = () => {
                         <button onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full"><Check size={16}/></button>
                     </div>
                 ) : (
-                    <h1 onClick={() => setIsEditingName(true)} className="text-xl font-bold flex items-center gap-2 cursor-pointer">
-                    {playerName} <Edit2 size={12} className="text-gray-300"/>
+                    <h1 onClick={() => !isReadOnly && setIsEditingName(true)} className={`text-xl font-bold flex items-center gap-2 ${!isReadOnly && 'cursor-pointer'}`}>
+                    {playerName} {!isReadOnly && <Edit2 size={12} className="text-gray-300"/>}
                     </h1>
                 )}
                 </div>
             </div>
             
-            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>
+            {!isReadOnly && <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -609,54 +651,70 @@ const BasketballTrackerContent = () => {
                      {seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                  </select>
                  
-                 <button 
-                   onClick={() => setIsSeasonModalOpen(true)}
-                   className="p-1 hover:bg-white rounded shadow-sm text-slate-500"
-                   title="New Season"
-                 >
-                     <Plus size={14} />
-                 </button>
+                 {!isReadOnly && (
+                     <>
+                        <button onClick={() => setIsSeasonModalOpen(true)} className="p-1 hover:bg-white rounded shadow-sm text-slate-500" title="New Season">
+                            <Plus size={14} />
+                        </button>
 
-                 {activeSeasonId !== 'all_time' && (
-                    <>
-                      <button 
-                        onClick={handleRenameSeason}
-                        className="p-1 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded transition-colors"
-                        title="Rename Current Season"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button 
-                        onClick={handleDeleteSeason}
-                        className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors"
-                        title="Delete Current Season"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </>
+                        {activeSeasonId !== 'all_time' && (
+                            <>
+                            <button onClick={handleRenameSeason} className="p-1 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded transition-colors" title="Rename Current Season">
+                                <Pencil size={14} />
+                            </button>
+                            <button onClick={handleDeleteSeason} className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors" title="Delete Current Season">
+                                <Trash2 size={14} />
+                            </button>
+                            </>
+                        )}
+                     </>
                  )}
              </div>
 
-             <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
-
-            <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
-            <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
-            <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
+            {!isReadOnly && (
+                <>
+                <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+                <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
+                <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
+                <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
+                
+                {/* SHARE BUTTON */}
+                <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+                <button onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share Profile">
+                    <Share2 size={18} />
+                </button>
+                
+                <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out">
+                    <LogOut size={18} />
+                </button>
+                </>
+            )}
             
-            <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
-            <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out">
-                <LogOut size={18} />
-            </button>
+            {/* If Read Only, allow exit/login */}
+            {isReadOnly && (
+                 <button onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">
+                    Exit View
+                 </button>
+            )}
           </div>
         </div>
       </header>
 
       <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
-        <div className="sm:hidden grid grid-cols-3 gap-2">
-            <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-xs font-bold"><Upload size={14}/> Import</button>
-            <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-xs font-bold"><Download size={14}/> Export</button>
-            <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 text-red-500 rounded-lg text-xs font-bold"><LogOut size={14}/> Logout</button>
-        </div>
+        {!isReadOnly && (
+            <div className="sm:hidden grid grid-cols-3 gap-2">
+                <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-xs font-bold"><Upload size={14}/> Import</button>
+                <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-xs font-bold"><Download size={14}/> Export</button>
+                <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 text-red-500 rounded-lg text-xs font-bold"><LogOut size={14}/> Logout</button>
+            </div>
+        )}
+        
+        {/* Mobile Share Button if logged in */}
+        {!isReadOnly && (
+            <div className="sm:hidden">
+                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold"><Share2 size={14}/> Share Profile Link</button>
+            </div>
+        )}
 
         {dataLoading ? (
             <div className="text-center py-10"><Loader2 className="animate-spin mx-auto text-orange-500"/></div>
@@ -759,7 +817,8 @@ const BasketballTrackerContent = () => {
                            <Video size={16} />
                         </a>
                     )}
-                    <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                    
+                    {!isReadOnly && <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>}
                   </td>
                 </tr>
               ))}
@@ -768,7 +827,8 @@ const BasketballTrackerContent = () => {
         </div>
       </main>
 
-      {isModalOpen && (
+      {/* Edit Modal - Only Show if NOT Read Only */}
+      {isModalOpen && !isReadOnly && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="p-4 border-b flex justify-between items-center sticky top-0 bg-white z-10">
@@ -856,7 +916,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-2">v22.2 - Rename Season Added</div>
+      <div className="text-center text-[10px] text-gray-300 pb-2">v23.0 - Shareable Links</div>
     </div>
   );
 };
