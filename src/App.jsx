@@ -19,7 +19,7 @@ import {
 import { 
   Trophy, Plus, Trash2, X, Activity, Download, Upload, 
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
-  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon
+  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon, Printer
 } from 'lucide-react';
 
 // --- Error Boundary ---
@@ -158,7 +158,6 @@ const BasketballTrackerContent = () => {
 
   // --- 2. Data Sync ---
   useEffect(() => {
-    // We load data if we have a logged in user OR a shared UID
     const targetUid = sharedUid || (user ? user.uid : null);
     
     if (!targetUid || !fb.current.db) {
@@ -196,7 +195,6 @@ const BasketballTrackerContent = () => {
       setDataLoading(false);
     }, (err) => {
       console.error("Sync Error", err);
-      // If permission denied (Grandma doesn't have rules access), this will fire
       if (err.code === 'permission-denied') {
           alert("This profile is private.");
       }
@@ -224,8 +222,6 @@ const BasketballTrackerContent = () => {
       if (!fb.current.auth) return;
       try {
           await signOut(fb.current.auth);
-          // If we were viewing our own, clear it.
-          // If we are in shared mode, reload page to clear query params
           window.location.href = window.location.origin;
       } catch (error) {
           console.error("Logout Failed", error);
@@ -239,6 +235,91 @@ const BasketballTrackerContent = () => {
       alert("Link copied! Send it to Grandma.");
   };
 
+  // --- PRINT GAME SHEET FEATURE ---
+  const printGameSheet = () => {
+      const w = window.open('', '_blank');
+      const html = `
+        <html>
+        <head>
+          <title>HoopStats Game Sheet</title>
+          <script src="https://cdn.tailwindcss.com"></script>
+          <style>
+             @media print { 
+                body { -webkit-print-color-adjust: exact; } 
+                .page-break { page-break-after: always; }
+             }
+             .circle { width: 14px; height: 14px; border: 1px solid #999; border-radius: 50%; display: inline-block; margin-right: 4px; }
+          </style>
+        </head>
+        <body class="bg-white text-black p-8 font-sans">
+          
+          ${[1, 2].map(() => `
+            <div class="border-2 border-black p-4 mb-8">
+               <div class="flex justify-between items-end border-b-2 border-black pb-2 mb-4">
+                  <div>
+                      <h1 class="text-2xl font-black uppercase tracking-tighter">HoopStats Log</h1>
+                  </div>
+                  <div class="flex gap-8 text-sm font-bold">
+                     <div class="w-32 border-b border-black">Date:</div>
+                     <div class="w-48 border-b border-black">Opponent:</div>
+                     <div class="w-24 border-b border-black">Score:</div>
+                     <div class="w-16 border-b border-black">W / L</div>
+                  </div>
+               </div>
+
+               <div class="mb-4">
+                  <div class="flex text-xs font-bold uppercase border-b border-gray-300 mb-1">
+                      <div class="w-24">Shot Type</div>
+                      <div class="flex-1 text-center">Makes (Tally)</div>
+                      <div class="flex-1 text-center">Misses (Tally)</div>
+                  </div>
+                  ${[{l:'Free Throw', s:'1pt'}, {l:'2-Point FG', s:'2pt'}, {l:'3-Point FG', s:'3pt'}].map(r => `
+                      <div class="flex items-center py-2 border-b border-dotted border-gray-300">
+                          <div class="w-24 font-bold text-sm">${r.l}</div>
+                          <div class="flex-1 px-2 leading-loose text-green-700">
+                             ${Array(15).fill('<div class="circle border-green-600"></div>').join('')}
+                          </div>
+                          <div class="flex-1 px-2 leading-loose text-red-400">
+                             ${Array(15).fill('<div class="circle border-red-300"></div>').join('')}
+                          </div>
+                      </div>
+                  `).join('')}
+               </div>
+
+               <div class="grid grid-cols-6 gap-2 mb-4">
+                  ${['OFF REB', 'DEF REB', 'ASSIST', 'STEAL', 'BLOCK', 'TURNOVER'].map(stat => `
+                     <div class="border border-black h-24 p-1">
+                        <div class="text-[10px] font-bold text-center uppercase bg-gray-100 mb-1">${stat}</div>
+                     </div>
+                  `).join('')}
+               </div>
+
+               <div class="grid grid-cols-4 gap-4">
+                   <div class="col-span-1 border border-black h-16 p-1">
+                       <div class="text-[10px] font-bold text-center uppercase bg-gray-100">FOULS</div>
+                       <div class="flex justify-center gap-1 mt-2">
+                          ${[1,2,3,4,5,6].map(n => `<div class="w-4 h-4 border border-black text-[9px] text-center leading-3">${n}</div>`).join('')}
+                       </div>
+                   </div>
+                   <div class="col-span-3 border border-black h-16 p-1">
+                       <div class="text-[10px] font-bold uppercase text-gray-400">Game Notes</div>
+                   </div>
+               </div>
+            </div>
+          `).join('')}
+
+          <div class="text-center text-xs text-gray-400 mt-4">Print this sheet to track stats manually during the game.</div>
+
+          <script>
+            window.onload = function() { window.print(); }
+          </script>
+        </body>
+        </html>
+      `;
+      w.document.write(html);
+      w.document.close();
+  };
+
   // --- Derived State ---
   const currentSeasonGames = useMemo(() => {
       if (activeSeasonId === 'all_time') return allGames;
@@ -250,7 +331,6 @@ const BasketballTrackerContent = () => {
 
   // --- Database Helper ---
   const getUserRef = (docId) => {
-      // Prevent writes in Read Only mode
       if (isReadOnly || !user || !fb.current.db) return null;
       return doc(fb.current.db, 'users', user.uid, 'games', docId);
   };
@@ -325,8 +405,6 @@ const BasketballTrackerContent = () => {
       const newId = e.target.value;
       setActiveSeasonId(newId);
       
-      // We don't save "Active Season" preference in Read Only mode, 
-      // just let the user browse
       if (!isReadOnly && newId !== 'all_time') {
            const ref = getUserRef('_SEASONS_');
            if (ref) await setDoc(ref, { activeSeasonId: newId }, { merge: true });
@@ -407,7 +485,6 @@ const BasketballTrackerContent = () => {
   };
 
   const openEdit = (g) => {
-    // In Read Only mode, clicking a row opens the video (if exists) or does nothing
     if (isReadOnly) {
         if (g.videoUrl) window.open(g.videoUrl, '_blank');
         return;
@@ -674,6 +751,12 @@ const BasketballTrackerContent = () => {
             {!isReadOnly && (
                 <>
                 <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
+                
+                {/* PRINT BUTTON */}
+                <button onClick={printGameSheet} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg" title="Print Game Sheet">
+                    <Printer size={18} />
+                </button>
+                
                 <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
                 <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
                 <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
@@ -711,8 +794,9 @@ const BasketballTrackerContent = () => {
         
         {/* Mobile Share Button if logged in */}
         {!isReadOnly && (
-            <div className="sm:hidden">
-                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold"><Share2 size={14}/> Share Profile Link</button>
+            <div className="sm:hidden grid grid-cols-2 gap-2">
+                <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-50 text-slate-600 border border-slate-100 rounded-lg text-xs font-bold"><Printer size={14}/> Print Game Sheet</button>
+                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold"><Share2 size={14}/> Share Profile</button>
             </div>
         )}
 
@@ -916,7 +1000,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-2">v23.0 - Shareable Links</div>
+      <div className="text-center text-[10px] text-gray-300 pb-2">v23.1 - Printable Game Sheets</div>
     </div>
   );
 };
