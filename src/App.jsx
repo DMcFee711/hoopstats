@@ -91,7 +91,7 @@ const BasketballTrackerContent = () => {
   const [gameToDelete, setGameToDelete] = useState(null);
   const [editingGame, setEditingGame] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
-  const [playerName, setPlayerName] = useState('My Stats');
+  const [playerName, setPlayerName] = useState('Name');
   const [isEditingName, setIsEditingName] = useState(false);
 
   // Form
