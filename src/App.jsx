@@ -972,12 +972,20 @@ const BasketballTrackerContent = () => {
           </div>
       )}
 
+      {/* APP BANNER IMAGE */}
+      <div className="w-full bg-black">
+        <img 
+          src="/banner.jpg" 
+          alt="HoopStats" 
+          className="w-full h-auto object-cover max-h-28 sm:max-h-36"
+        />
+      </div>
+
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           
           <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
             <div className="flex items-center gap-3">
-                <div className="bg-orange-500 p-2 rounded-lg text-white"><Trophy size={20} /></div>
                 <div>
                 {isEditingName && !isReadOnly ? (
                     <div className="flex items-center gap-2">
@@ -1310,7 +1318,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v27.0 - Splash Login Screen</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v28.0 - Banner + Splash</div>
     </div>
   );
 };
