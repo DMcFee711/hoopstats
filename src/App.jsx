@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  signInWithPopup,
+  signInWithRedirect,
   GoogleAuthProvider,
   signOut,
   onAuthStateChanged
@@ -138,17 +138,19 @@ const BasketballTrackerContent = () => {
   }, [user, sharedUid]);
 
   // --- Auth Actions ---
+  // Uses redirect (not popup) so it works in Codespace and on phones
   const handleLogin = async () => {
     if (!fb.current.auth) return;
     setLoginLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(fb.current.auth, provider);
+      await signInWithRedirect(fb.current.auth, provider);
+      // Browser navigates away to Google — no further code runs here
     } catch (error) {
       console.error('Login Failed', error);
-      alert('Login failed. Please check your browser popup blocker settings.');
+      alert('Login failed. Please try again.');
+      setLoginLoading(false);
     }
-    setLoginLoading(false);
   };
 
   const handleLogout = async () => {
@@ -1055,7 +1057,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v29.0 - Structure step 1</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v29.1 - Redirect login</div>
     </div>
   );
 };
