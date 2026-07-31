@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  signInWithRedirect,
+  signInWithPopup,
   GoogleAuthProvider,
   signOut,
   onAuthStateChanged
@@ -132,12 +132,12 @@ const BasketballTrackerContent = () => {
     setLoginLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithRedirect(fb.current.auth, provider);
+      await signInWithPopup(fb.current.auth, provider);
     } catch (error) {
       console.error('Login Failed', error);
-      alert('Login failed. Please try again.');
-      setLoginLoading(false);
+      alert('Login failed. Please check your browser popup blocker settings.');
     }
+    setLoginLoading(false);
   };
 
   const handleLogout = async () => {
@@ -649,7 +649,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v30.0 - Structure step 2</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v30.1 - Popup login restored</div>
     </div>
   );
 };
