@@ -957,7 +957,7 @@ const BasketballTrackerContent = () => {
 
   // ========== MAIN APP VIEW ==========
   return (
-    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24">
+    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
 
       {/* READ ONLY BANNER */}
@@ -1078,8 +1078,8 @@ const BasketballTrackerContent = () => {
         
         {!isReadOnly && (
             <div className="sm:hidden grid grid-cols-2 gap-2">
-                <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14}/> Print Game Sheet</button>
-                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold"><Share2 size={14}/> Share Profile</button>
+                <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14}/> Print Sheet</button>
+                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold"><Share2 size={14}/> Share</button>
             </div>
         )}
 
@@ -1097,7 +1097,7 @@ const BasketballTrackerContent = () => {
              </div>
              <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-blue-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">RPG</div>
-                <div className="text-2xl font-bold">{stats.avgs.rpg} <span className="text-[10px] text-gray-400 block -mt-1">{stats.totals.oreb} OFF / {stats.totals.dreb} DEF</span></div>
+                <div className="text-2xl font-bold">{stats.avgs.rpg}</div>
              </div>
              <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-green-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">APG</div>
@@ -1136,7 +1136,86 @@ const BasketballTrackerContent = () => {
           </div>
         )}
 
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
+        {/* ========== MOBILE CARD LIST (no horizontal scroll) ========== */}
+        <div className="sm:hidden space-y-3">
+          {sortedGames.map(g => (
+            <div 
+              key={g.id} 
+              onClick={() => openEdit(g)}
+              className="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 active:bg-slate-50"
+            >
+              <div className="flex justify-between items-start mb-3">
+                <div>
+                  <div className="font-bold text-base">{g.opponent || 'Opponent'}</div>
+                  <div className="text-xs text-gray-400 mt-0.5">{g.date}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${g.result==='W'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>
+                    {g.result}
+                  </span>
+                  {g.score && <span className="text-xs text-gray-400">{g.score}</span>}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <div className="bg-orange-50 rounded-xl py-2">
+                  <div className="text-lg font-black text-orange-600">{g.pts}</div>
+                  <div className="text-[10px] text-orange-500 font-bold uppercase">PTS</div>
+                </div>
+                <div className="bg-blue-50 rounded-xl py-2">
+                  <div className="text-lg font-black text-blue-600">{g.reb}</div>
+                  <div className="text-[10px] text-blue-500 font-bold uppercase">REB</div>
+                </div>
+                <div className="bg-green-50 rounded-xl py-2">
+                  <div className="text-lg font-black text-green-600">{g.ast}</div>
+                  <div className="text-[10px] text-green-500 font-bold uppercase">AST</div>
+                </div>
+                <div className="bg-slate-50 rounded-xl py-2">
+                  <div className="text-lg font-black text-slate-700">{g.stl}</div>
+                  <div className="text-[10px] text-slate-500 font-bold uppercase">STL</div>
+                </div>
+              </div>
+
+              <div className="flex justify-between items-center mt-3 text-xs text-gray-400">
+                <div className="flex gap-3">
+                  <span>FT {g.ftm}-{g.fta}</span>
+                  <span>2PT {g.fg2m}-{g.fg2a}</span>
+                  <span>3PT {g.fg3m}-{g.fg3a}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {g.videoUrl && (
+                    <a 
+                      href={g.videoUrl} 
+                      target="_blank" 
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-blue-500 p-1"
+                    >
+                      <Video size={16} />
+                    </a>
+                  )}
+                  {!isReadOnly && (
+                    <button 
+                      onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} 
+                      className="text-gray-300 hover:text-red-500 p-1"
+                    >
+                      <Trash2 size={16}/>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {sortedGames.length === 0 && !dataLoading && (
+            <div className="text-center py-10 text-gray-400 text-sm">
+              No games yet. Tap Add Game to start.
+            </div>
+          )}
+        </div>
+
+        {/* ========== DESKTOP TABLE (hidden on mobile) ========== */}
+        <div className="hidden sm:block bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 text-xs text-gray-500 uppercase border-b border-slate-200">
               <tr>
@@ -1227,7 +1306,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v25.0 - Full Screen Game Entry</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v26.0 - Mobile Card List</div>
     </div>
   );
 };
