@@ -46,27 +46,31 @@ class ErrorBoundary extends React.Component {
 
 // --- Login Screen Component ---
 const LoginScreen = ({ onLogin, loading }) => (
-  <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4">
-    <div className="bg-white p-8 rounded-2xl shadow-xl max-w-md w-full text-center space-y-6">
-      <div className="bg-orange-100 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4">
-        <Trophy size={40} className="text-orange-600" />
-      </div>
-      <div>
-        <h1 className="text-3xl font-bold text-slate-800">HoopStats</h1>
-        <p className="text-slate-500 mt-2">Track your game. Own your stats.</p>
-      </div>
-      
-      <div className="border-t border-slate-100 pt-6">
-        <button 
-          onClick={onLogin} 
-          disabled={loading}
-          className="w-full flex items-center justify-center gap-3 bg-slate-900 text-white p-4 rounded-xl font-bold hover:bg-slate-800 transition-all active:scale-95 shadow-lg disabled:opacity-70"
-        >
-          {loading ? <Loader2 className="animate-spin" /> : <LogIn size={20} />}
-          Sign in with Google
-        </button>
-      </div>
-      <p className="text-xs text-gray-400">Your data is private and saved to your account.</p>
+  <div className="min-h-screen relative flex flex-col">
+    {/* Full-screen splash image */}
+    <img 
+      src="/splash.jpg" 
+      alt="HoopStats" 
+      className="absolute inset-0 w-full h-full object-cover"
+    />
+    
+    {/* Dark gradient at bottom so button is readable */}
+    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+
+    {/* Spacer to push button to bottom */}
+    <div className="flex-1" />
+
+    {/* Login button at bottom */}
+    <div className="relative z-10 p-6 pb-10">
+      <button 
+        onClick={onLogin} 
+        disabled={loading}
+        className="w-full flex items-center justify-center gap-3 bg-orange-600 text-white py-4 rounded-2xl font-bold text-lg shadow-xl active:scale-95 transition-transform disabled:opacity-70"
+      >
+        {loading ? <Loader2 className="animate-spin" /> : <LogIn size={22} />}
+        Sign in with Google
+      </button>
+      <p className="text-center text-white/60 text-xs mt-3">Your data is private and saved to your account.</p>
     </div>
   </div>
 );
@@ -1306,7 +1310,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v26.0 - Mobile Card List</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v27.0 - Splash Login Screen</div>
     </div>
   );
 };
