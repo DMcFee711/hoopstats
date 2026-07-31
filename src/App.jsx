@@ -19,7 +19,7 @@ import {
 import { 
   Trophy, Plus, Trash2, X, Activity, Download, Upload, 
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
-  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon, Printer
+  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon, Printer, Undo2
 } from 'lucide-react';
 
 // --- Error Boundary ---
@@ -98,7 +98,7 @@ const BasketballTrackerContent = () => {
   const [playerName, setPlayerName] = useState('Name');
   const [isEditingName, setIsEditingName] = useState(false);
 
-  // Form
+  // Form + Live mode
   const initialFormState = {
     date: new Date().toISOString().split('T')[0], opponent: '', result: 'W', score: '',
     pts: 0, oreb: 0, dreb: 0, reb: 0, ast: 0, stl: 0, blk: 0, to: 0, pf: 0,
@@ -109,6 +109,8 @@ const BasketballTrackerContent = () => {
     notes: ''
   };
   const [formData, setFormData] = useState(initialFormState);
+  const [entryMode, setEntryMode] = useState('manual'); // 'manual' | 'live'
+  const [historyStack, setHistoryStack] = useState([]);
 
   // Refs
   const fb = useRef({ auth: null, db: null });
@@ -419,19 +421,49 @@ const BasketballTrackerContent = () => {
       }
   };
 
+  const recalculateDerived = (next) => {
+    next.pts = (next.ftm || 0) + ((next.fg2m || 0) * 2) + ((next.fg3m || 0) * 3);
+    next.reb = (next.oreb || 0) + (next.dreb || 0);
+    next.fta = (next.ftm || 0) + (next.ftmiss || 0);
+    next.fg2a = (next.fg2m || 0) + (next.fg2miss || 0);
+    next.fg3a = (next.fg3m || 0) + (next.fg3miss || 0);
+    return next;
+  };
+
   const handleInput = (e) => {
     const { name, value, type } = e.target;
     const val = type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value;
     
     setFormData(prev => {
       const next = { ...prev, [name]: val };
-      if (['ftm','fg2m','fg3m'].includes(name)) next.pts = (next.ftm || 0) + (next.fg2m * 2 || 0) + (next.fg3m * 3 || 0);
-      if (['oreb','dreb'].includes(name)) next.reb = (next.oreb || 0) + (next.dreb || 0);
-      if (['ftm','ftmiss'].includes(name)) next.fta = (next.ftm || 0) + (next.ftmiss || 0);
-      if (['fg2m','fg2miss'].includes(name)) next.fg2a = (next.fg2m || 0) + (next.fg2miss || 0);
-      if (['fg3m','fg3miss'].includes(name)) next.fg3a = (next.fg3m || 0) + (next.fg3miss || 0);
-      return next;
+      return recalculateDerived(next);
     });
+  };
+
+  const incrementStat = (key) => {
+    setHistoryStack(prev => [...prev, { key, prevValue: formData[key] || 0 }]);
+    setFormData(prev => {
+      const next = { ...prev, [key]: (prev[key] || 0) + 1 };
+      return recalculateDerived(next);
+    });
+  };
+
+  const undoLast = () => {
+    if (historyStack.length === 0) return;
+    const last = historyStack[historyStack.length - 1];
+    setHistoryStack(prev => prev.slice(0, -1));
+    setFormData(prev => {
+      const next = { ...prev, [last.key]: last.prevValue };
+      return recalculateDerived(next);
+    });
+  };
+
+  const openNewGame = () => {
+    setEditingGame(null);
+    setFormData(initialFormState);
+    setHistoryStack([]);
+    setEntryMode('live'); // default to live for new games
+    setIsModalOpen(true);
   };
 
   const saveGame = async (e) => {
@@ -452,6 +484,7 @@ const BasketballTrackerContent = () => {
         try {
             await setDoc(ref, newGame);
             setIsModalOpen(false);
+            setHistoryStack([]);
         } catch (err) {
             console.error("Save Failed", err);
             alert("Save failed. Check connection.");
@@ -496,6 +529,8 @@ const BasketballTrackerContent = () => {
     if (!d.fg2miss) d.fg2miss = Math.max(0, (d.fg2a||0) - (d.fg2m||0));
     if (!d.fg3miss) d.fg3miss = Math.max(0, (d.fg3a||0) - (d.fg3m||0));
     setFormData(d);
+    setHistoryStack([]);
+    setEntryMode('manual'); // default to manual when editing existing
     setIsModalOpen(true);
   };
 
@@ -714,7 +749,7 @@ const BasketballTrackerContent = () => {
                 </div>
             </div>
             
-            {!isReadOnly && <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>}
+            {!isReadOnly && <button onClick={openNewGame} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -724,7 +759,7 @@ const BasketballTrackerContent = () => {
                    onChange={handleSeasonChange}
                    className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1"
                  >
-                     <option value="all_time" className="font-bold">Lifetime Stats (All)</option>
+                     <option value="all_time" className="font-bold">Career Stats (All)</option>
                      {seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                  </select>
                  
@@ -759,7 +794,7 @@ const BasketballTrackerContent = () => {
                 
                 <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16}/> Import</button>
                 <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
-                <button onClick={() => {setEditingGame(null); setFormData(initialFormState); setIsModalOpen(true)}} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
+                <button onClick={openNewGame} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
                 
                 {/* SHARE BUTTON */}
                 <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
@@ -927,29 +962,154 @@ const BasketballTrackerContent = () => {
                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Score</label><input type="text" name="score" value={formData.score} onChange={handleInput} placeholder="50-48" className="w-full border rounded p-2"/></div>
               </div>
 
-              <div className="bg-slate-50 p-3 rounded-lg space-y-2">
-                <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold uppercase text-gray-500">Shot Tracking</span> <span className="text-[10px] bg-orange-100 text-orange-700 px-2 rounded font-bold">Total: {formData.pts} PTS</span></div>
-                {[{l:'Free Throw (1pt)', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
-                  <div key={row.m} className="flex items-center gap-2 text-sm bg-white p-2 rounded border border-slate-100">
-                    <div className="w-24 font-bold text-gray-600 text-xs">{row.l}</div>
-                    <div className="flex-1"><span className="text-[9px] text-green-600 block uppercase font-bold">Made</span><input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1 font-bold text-lg text-center"/></div>
-                    <div className="flex-1"><span className="text-[9px] text-red-400 block uppercase font-bold">Missed</span><input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1 font-bold text-lg text-center text-red-500"/></div>
-                    <div className="w-10 text-center"><span className="text-[9px] text-gray-400 block uppercase">Att</span><div className="font-mono text-gray-500 mt-1 font-bold">{formData[row.a]}</div></div>
-                  </div>
-                ))}
+              {/* MODE TOGGLE */}
+              <div className="flex bg-slate-100 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => setEntryMode('manual')}
+                  className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${
+                    entryMode === 'manual' 
+                      ? 'bg-white text-slate-800 shadow-sm' 
+                      : 'text-slate-500'
+                  }`}
+                >
+                  Manual Entry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEntryMode('live')}
+                  className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${
+                    entryMode === 'live' 
+                      ? 'bg-orange-600 text-white shadow-sm' 
+                      : 'text-slate-500'
+                  }`}
+                >
+                  Quick Tap
+                </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Off. Reb</label><input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
-                 <div><label className="text-[10px] font-bold text-gray-500 uppercase">Def. Reb</label><input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
-                 <div><label className="text-[10px] font-bold text-blue-500 uppercase">Total Reb</label><div className="w-full bg-blue-50 border border-blue-100 rounded p-2 text-center font-bold text-blue-700">{formData.reb}</div></div>
-              </div>
-              
-              <div className="grid grid-cols-5 gap-2">
-                 {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
-                   <div key={s.n}><label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label><input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border rounded p-2 text-center font-bold text-gray-700"/></div>
-                 ))}
-              </div>
+              {/* ========== QUICK TAP MODE ========== */}
+              {entryMode === 'live' && (
+                <div className="space-y-4">
+                  {/* Points summary */}
+                  <div className="bg-orange-50 border border-orange-100 rounded-xl p-3 flex items-center justify-between">
+                    <div className="text-sm font-bold text-orange-800">Live Points</div>
+                    <div className="text-3xl font-black text-orange-600">{formData.pts}</div>
+                  </div>
+
+                  {/* Shooting */}
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Shooting</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => incrementStat('fg3m')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-green-700">3PT Made</span>
+                        <span className="text-2xl font-black text-green-600">{formData.fg3m}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('fg3miss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-red-600">3PT Miss</span>
+                        <span className="text-2xl font-black text-red-500">{formData.fg3miss}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('fg2m')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-green-700">2PT Made</span>
+                        <span className="text-2xl font-black text-green-600">{formData.fg2m}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('fg2miss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-red-600">2PT Miss</span>
+                        <span className="text-2xl font-black text-red-500">{formData.fg2miss}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('ftm')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-green-700">FT Made</span>
+                        <span className="text-2xl font-black text-green-600">{formData.ftm}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('ftmiss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-red-600">FT Miss</span>
+                        <span className="text-2xl font-black text-red-500">{formData.ftmiss}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Rebounds */}
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Rebounds</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => incrementStat('oreb')} className="bg-blue-50 border-2 border-blue-200 active:bg-blue-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-blue-700">Off Reb</span>
+                        <span className="text-2xl font-black text-blue-600">{formData.oreb}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('dreb')} className="bg-blue-50 border-2 border-blue-200 active:bg-blue-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-blue-700">Def Reb</span>
+                        <span className="text-2xl font-black text-blue-600">{formData.dreb}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Other stats */}
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Other</div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <button type="button" onClick={() => incrementStat('ast')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-slate-600">Assist</span>
+                        <span className="text-xl font-black text-slate-800">{formData.ast}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('stl')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-slate-600">Steal</span>
+                        <span className="text-xl font-black text-slate-800">{formData.stl}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('blk')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-slate-600">Block</span>
+                        <span className="text-xl font-black text-slate-800">{formData.blk}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('to')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
+                        <span className="text-xs font-bold text-slate-600">Turnover</span>
+                        <span className="text-xl font-black text-slate-800">{formData.to}</span>
+                      </button>
+                      <button type="button" onClick={() => incrementStat('pf')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1 col-span-2">
+                        <span className="text-xs font-bold text-slate-600">Foul</span>
+                        <span className="text-xl font-black text-slate-800">{formData.pf}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Undo */}
+                  <button 
+                    type="button" 
+                    onClick={undoLast}
+                    disabled={historyStack.length === 0}
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-bold disabled:opacity-40 active:bg-slate-50"
+                  >
+                    <Undo2 size={18} /> Undo Last Tap
+                  </button>
+                </div>
+              )}
+
+              {/* ========== MANUAL MODE ========== */}
+              {entryMode === 'manual' && (
+                <>
+                  <div className="bg-slate-50 p-3 rounded-lg space-y-2">
+                    <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold uppercase text-gray-500">Shot Tracking</span> <span className="text-[10px] bg-orange-100 text-orange-700 px-2 rounded font-bold">Total: {formData.pts} PTS</span></div>
+                    {[{l:'Free Throw (1pt)', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
+                      <div key={row.m} className="flex items-center gap-2 text-sm bg-white p-2 rounded border border-slate-100">
+                        <div className="w-24 font-bold text-gray-600 text-xs">{row.l}</div>
+                        <div className="flex-1"><span className="text-[9px] text-green-600 block uppercase font-bold">Made</span><input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1 font-bold text-lg text-center"/></div>
+                        <div className="flex-1"><span className="text-[9px] text-red-400 block uppercase font-bold">Missed</span><input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1 font-bold text-lg text-center text-red-500"/></div>
+                        <div className="w-10 text-center"><span className="text-[9px] text-gray-400 block uppercase">Att</span><div className="font-mono text-gray-500 mt-1 font-bold">{formData[row.a]}</div></div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                     <div><label className="text-[10px] font-bold text-gray-500 uppercase">Off. Reb</label><input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                     <div><label className="text-[10px] font-bold text-gray-500 uppercase">Def. Reb</label><input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
+                     <div><label className="text-[10px] font-bold text-blue-500 uppercase">Total Reb</label><div className="w-full bg-blue-50 border border-blue-100 rounded p-2 text-center font-bold text-blue-700">{formData.reb}</div></div>
+                  </div>
+                  
+                  <div className="grid grid-cols-5 gap-2">
+                     {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
+                       <div key={s.n}><label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label><input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border rounded p-2 text-center font-bold text-gray-700"/></div>
+                     ))}
+                  </div>
+                </>
+              )}
 
               <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase">Game Video URL</label>
@@ -1000,7 +1160,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-2">v23.1 - Printable Game Sheets</div>
+      <div className="text-center text-[10px] text-gray-300 pb-2">v24.0 - Live Quick Tap Mode</div>
     </div>
   );
 };
