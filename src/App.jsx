@@ -46,16 +46,16 @@ class ErrorBoundary extends React.Component {
 
 // --- Login Screen Component ---
 const LoginScreen = ({ onLogin, loading }) => (
-  <div className="min-h-screen relative flex flex-col">
-    {/* Full-screen splash image */}
+  <div className="min-h-screen relative flex flex-col bg-black">
+    {/* Full-screen splash - object-contain keeps full image, no side cropping */}
     <img 
       src="/splash.jpg" 
       alt="HoopStats" 
-      className="absolute inset-0 w-full h-full object-cover"
+      className="absolute inset-0 w-full h-full object-contain"
     />
     
     {/* Dark gradient at bottom so button is readable */}
-    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
 
     {/* Spacer to push button to bottom */}
     <div className="flex-1" />
@@ -1318,7 +1318,7 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v28.0 - Banner + Splash</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v28.1 - Splash no crop</div>
     </div>
   );
 };
