@@ -19,7 +19,7 @@ import {
 import { 
   Trophy, Plus, Trash2, X, Activity, Download, Upload, 
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check, 
-  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon, Printer, Undo2
+  Video, LogOut, LogIn, Layout, Pencil, Share2, Link as LinkIcon, Printer, Undo2, ArrowLeft
 } from 'lucide-react';
 
 // --- Error Boundary ---
@@ -142,7 +142,7 @@ const BasketballTrackerContent = () => {
         if (uidFromUrl) {
             setSharedUid(uidFromUrl);
             setIsReadOnly(true);
-            setAuthLoading(false); // Skip auth check if viewing share
+            setAuthLoading(false);
         } else {
             onAuthStateChanged(auth, (u) => {
                 setUser(u);
@@ -462,7 +462,7 @@ const BasketballTrackerContent = () => {
     setEditingGame(null);
     setFormData(initialFormState);
     setHistoryStack([]);
-    setEntryMode('live'); // default to live for new games
+    setEntryMode('live');
     setIsModalOpen(true);
   };
 
@@ -530,7 +530,7 @@ const BasketballTrackerContent = () => {
     if (!d.fg3miss) d.fg3miss = Math.max(0, (d.fg3a||0) - (d.fg3m||0));
     setFormData(d);
     setHistoryStack([]);
-    setEntryMode('manual'); // default to manual when editing existing
+    setEntryMode('manual');
     setIsModalOpen(true);
   };
 
@@ -706,13 +706,258 @@ const BasketballTrackerContent = () => {
 
   if (authLoading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="animate-spin text-slate-400"/></div>;
 
-  // Show Login Screen if no user and not in read-only mode
   if (!user && !isReadOnly) {
       return <LoginScreen onLogin={handleLogin} loading={loginLoading} />;
   }
 
+  // ========== FULL SCREEN ADD / EDIT GAME VIEW ==========
+  if (isModalOpen && !isReadOnly) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-gray-800 font-sans flex flex-col">
+        {/* Sticky Header */}
+        <div className="bg-white border-b sticky top-0 z-20 safe-top">
+          <div className="flex items-center justify-between px-3 py-3">
+            <button 
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="flex items-center gap-1 text-slate-600 font-medium px-2 py-2 -ml-1 rounded-lg active:bg-slate-100"
+            >
+              <ArrowLeft size={20} />
+              <span className="text-sm">Back</span>
+            </button>
+            <h1 className="font-bold text-lg">{editingGame ? 'Edit Game' : 'Add Game'}</h1>
+            <button 
+              type="button"
+              onClick={saveGame}
+              className="bg-orange-600 text-white font-bold px-4 py-2 rounded-lg text-sm active:bg-orange-700"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={saveGame} className="flex-1 overflow-y-auto p-4 space-y-5 pb-10">
+          {/* Basic Info */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Date</label>
+              <input required type="date" name="date" value={formData.date} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-base bg-white"/>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Opponent</label>
+              <input required type="text" name="opponent" value={formData.opponent} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-base bg-white"/>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Result</label>
+              <select name="result" value={formData.result} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-base bg-white">
+                <option value="W">Win</option>
+                <option value="L">Loss</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Score</label>
+              <input type="text" name="score" value={formData.score} onChange={handleInput} placeholder="50-48" className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-base bg-white"/>
+            </div>
+          </div>
+
+          {/* MODE TOGGLE */}
+          <div className="flex bg-slate-200/70 rounded-2xl p-1.5">
+            <button
+              type="button"
+              onClick={() => setEntryMode('manual')}
+              className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${
+                entryMode === 'manual' 
+                  ? 'bg-white text-slate-800 shadow' 
+                  : 'text-slate-500'
+              }`}
+            >
+              Manual Entry
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryMode('live')}
+              className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${
+                entryMode === 'live' 
+                  ? 'bg-orange-600 text-white shadow' 
+                  : 'text-slate-500'
+              }`}
+            >
+              Quick Tap
+            </button>
+          </div>
+
+          {/* ========== QUICK TAP MODE ========== */}
+          {entryMode === 'live' && (
+            <div className="space-y-5">
+              {/* Points summary */}
+              <div className="bg-orange-50 border border-orange-100 rounded-2xl p-4 flex items-center justify-between">
+                <div className="text-sm font-bold text-orange-800">Live Points</div>
+                <div className="text-4xl font-black text-orange-600">{formData.pts}</div>
+              </div>
+
+              {/* Shooting */}
+              <div>
+                <div className="text-[11px] font-bold uppercase text-gray-400 mb-2 tracking-wide">Shooting</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={() => incrementStat('fg3m')} className="bg-green-50 border-2 border-green-200 active:scale-95 active:bg-green-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-green-700">3PT Made</span>
+                    <span className="text-3xl font-black text-green-600">{formData.fg3m}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('fg3miss')} className="bg-red-50 border-2 border-red-200 active:scale-95 active:bg-red-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-red-600">3PT Miss</span>
+                    <span className="text-3xl font-black text-red-500">{formData.fg3miss}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('fg2m')} className="bg-green-50 border-2 border-green-200 active:scale-95 active:bg-green-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-green-700">2PT Made</span>
+                    <span className="text-3xl font-black text-green-600">{formData.fg2m}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('fg2miss')} className="bg-red-50 border-2 border-red-200 active:scale-95 active:bg-red-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-red-600">2PT Miss</span>
+                    <span className="text-3xl font-black text-red-500">{formData.fg2miss}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('ftm')} className="bg-green-50 border-2 border-green-200 active:scale-95 active:bg-green-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-green-700">FT Made</span>
+                    <span className="text-3xl font-black text-green-600">{formData.ftm}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('ftmiss')} className="bg-red-50 border-2 border-red-200 active:scale-95 active:bg-red-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-red-600">FT Miss</span>
+                    <span className="text-3xl font-black text-red-500">{formData.ftmiss}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Rebounds */}
+              <div>
+                <div className="text-[11px] font-bold uppercase text-gray-400 mb-2 tracking-wide">Rebounds</div>
+                <div className="grid grid-cols-2 gap-3">
+                  <button type="button" onClick={() => incrementStat('oreb')} className="bg-blue-50 border-2 border-blue-200 active:scale-95 active:bg-blue-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-blue-700">Off Reb</span>
+                    <span className="text-3xl font-black text-blue-600">{formData.oreb}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('dreb')} className="bg-blue-50 border-2 border-blue-200 active:scale-95 active:bg-blue-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-blue-700">Def Reb</span>
+                    <span className="text-3xl font-black text-blue-600">{formData.dreb}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Other stats */}
+              <div>
+                <div className="text-[11px] font-bold uppercase text-gray-400 mb-2 tracking-wide">Other</div>
+                <div className="grid grid-cols-3 gap-3">
+                  <button type="button" onClick={() => incrementStat('ast')} className="bg-slate-50 border-2 border-slate-200 active:scale-95 active:bg-slate-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-slate-600">Assist</span>
+                    <span className="text-2xl font-black text-slate-800">{formData.ast}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('stl')} className="bg-slate-50 border-2 border-slate-200 active:scale-95 active:bg-slate-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-slate-600">Steal</span>
+                    <span className="text-2xl font-black text-slate-800">{formData.stl}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('blk')} className="bg-slate-50 border-2 border-slate-200 active:scale-95 active:bg-slate-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-slate-600">Block</span>
+                    <span className="text-2xl font-black text-slate-800">{formData.blk}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('to')} className="bg-slate-50 border-2 border-slate-200 active:scale-95 active:bg-slate-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform">
+                    <span className="text-xs font-bold text-slate-600">Turnover</span>
+                    <span className="text-2xl font-black text-slate-800">{formData.to}</span>
+                  </button>
+                  <button type="button" onClick={() => incrementStat('pf')} className="bg-slate-50 border-2 border-slate-200 active:scale-95 active:bg-slate-100 rounded-2xl p-4 flex flex-col items-center gap-1 transition-transform col-span-2">
+                    <span className="text-xs font-bold text-slate-600">Foul</span>
+                    <span className="text-2xl font-black text-slate-800">{formData.pf}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Undo */}
+              <button 
+                type="button" 
+                onClick={undoLast}
+                disabled={historyStack.length === 0}
+                className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl border-2 border-slate-200 text-slate-600 font-bold disabled:opacity-40 active:bg-slate-50"
+              >
+                <Undo2 size={18} /> Undo Last Tap
+              </button>
+            </div>
+          )}
+
+          {/* ========== MANUAL MODE ========== */}
+          {entryMode === 'manual' && (
+            <div className="space-y-4">
+              <div className="bg-slate-50 p-4 rounded-2xl space-y-3">
+                <div className="flex justify-between items-center">
+                  <span className="text-[11px] font-bold uppercase text-gray-500 tracking-wide">Shot Tracking</span>
+                  <span className="text-xs bg-orange-100 text-orange-700 px-2.5 py-1 rounded-full font-bold">{formData.pts} PTS</span>
+                </div>
+                {[{l:'Free Throw', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
+                  <div key={row.m} className="flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-100">
+                    <div className="w-20 font-bold text-gray-600 text-xs">{row.l}</div>
+                    <div className="flex-1">
+                      <span className="text-[10px] text-green-600 block uppercase font-bold">Made</span>
+                      <input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1.5 font-bold text-xl text-center"/>
+                    </div>
+                    <div className="flex-1">
+                      <span className="text-[10px] text-red-400 block uppercase font-bold">Missed</span>
+                      <input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1.5 font-bold text-xl text-center text-red-500"/>
+                    </div>
+                    <div className="w-10 text-center">
+                      <span className="text-[10px] text-gray-400 block uppercase">Att</span>
+                      <div className="font-mono text-gray-500 mt-1.5 font-bold">{formData[row.a]}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                 <div>
+                   <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Off. Reb</label>
+                   <input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-center text-lg font-bold bg-white"/>
+                 </div>
+                 <div>
+                   <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Def. Reb</label>
+                   <input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-center text-lg font-bold bg-white"/>
+                 </div>
+                 <div>
+                   <label className="text-[11px] font-bold text-blue-500 uppercase tracking-wide">Total Reb</label>
+                   <div className="w-full bg-blue-50 border border-blue-100 rounded-xl p-3 mt-1 text-center font-bold text-blue-700 text-lg">{formData.reb}</div>
+                 </div>
+              </div>
+              
+              <div className="grid grid-cols-5 gap-2">
+                 {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
+                   <div key={s.n}>
+                     <label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label>
+                     <input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-2.5 mt-1 text-center font-bold text-lg bg-white"/>
+                   </div>
+                 ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Game Video URL</label>
+            <input type="url" name="videoUrl" value={formData.videoUrl} onChange={handleInput} placeholder="https://drive.google.com/..." className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-sm text-blue-600 bg-white"/>
+          </div>
+
+          <div>
+            <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Notes</label>
+            <textarea rows="3" name="notes" value={formData.notes} onChange={handleInput} className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-sm bg-white"/>
+          </div>
+
+          {/* Bottom Save button for extra convenience */}
+          <button 
+            type="submit" 
+            className="w-full py-4 bg-orange-600 text-white font-bold rounded-2xl text-base shadow-lg active:bg-orange-700"
+          >
+            Save Game
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  // ========== MAIN APP VIEW ==========
   return (
-    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-20">
+    <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
 
       {/* READ ONLY BANNER */}
@@ -724,7 +969,7 @@ const BasketballTrackerContent = () => {
       )}
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           
           <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
             <div className="flex items-center gap-3">
@@ -749,15 +994,22 @@ const BasketballTrackerContent = () => {
                 </div>
             </div>
             
-            {!isReadOnly && <button onClick={openNewGame} className="sm:hidden flex items-center gap-1 px-3 py-1.5 bg-orange-600 text-white rounded-lg text-xs font-bold shadow-md"><Plus size={14}/> Add Game</button>}
+            {!isReadOnly && (
+              <button 
+                onClick={openNewGame} 
+                className="sm:hidden flex items-center gap-1.5 px-4 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-bold shadow-md active:scale-95"
+              >
+                <Plus size={18}/> Add Game
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-             <div className="flex items-center bg-slate-100 rounded-lg p-1 gap-1">
+             <div className="flex items-center bg-slate-100 rounded-xl p-1 gap-1">
                  <select 
                    value={activeSeasonId} 
                    onChange={handleSeasonChange}
-                   className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1"
+                   className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1.5"
                  >
                      <option value="all_time" className="font-bold">Career Stats (All)</option>
                      {seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -765,16 +1017,16 @@ const BasketballTrackerContent = () => {
                  
                  {!isReadOnly && (
                      <>
-                        <button onClick={() => setIsSeasonModalOpen(true)} className="p-1 hover:bg-white rounded shadow-sm text-slate-500" title="New Season">
+                        <button onClick={() => setIsSeasonModalOpen(true)} className="p-1.5 hover:bg-white rounded-lg shadow-sm text-slate-500" title="New Season">
                             <Plus size={14} />
                         </button>
 
                         {activeSeasonId !== 'all_time' && (
                             <>
-                            <button onClick={handleRenameSeason} className="p-1 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded transition-colors" title="Rename Current Season">
+                            <button onClick={handleRenameSeason} className="p-1.5 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded-lg transition-colors" title="Rename Current Season">
                                 <Pencil size={14} />
                             </button>
-                            <button onClick={handleDeleteSeason} className="p-1 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded transition-colors" title="Delete Current Season">
+                            <button onClick={handleDeleteSeason} className="p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg transition-colors" title="Delete Current Season">
                                 <Trash2 size={14} />
                             </button>
                             </>
@@ -787,7 +1039,6 @@ const BasketballTrackerContent = () => {
                 <>
                 <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
                 
-                {/* PRINT BUTTON */}
                 <button onClick={printGameSheet} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg" title="Print Game Sheet">
                     <Printer size={18} />
                 </button>
@@ -796,7 +1047,6 @@ const BasketballTrackerContent = () => {
                 <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16}/> Export</button>
                 <button onClick={openNewGame} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 transition-transform"><Plus size={16}/> Add</button>
                 
-                {/* SHARE BUTTON */}
                 <div className="h-6 w-px bg-slate-200 hidden sm:block"></div>
                 <button onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share Profile">
                     <Share2 size={18} />
@@ -808,7 +1058,6 @@ const BasketballTrackerContent = () => {
                 </>
             )}
             
-            {/* If Read Only, allow exit/login */}
             {isReadOnly && (
                  <button onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">
                     Exit View
@@ -818,20 +1067,19 @@ const BasketballTrackerContent = () => {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <main className="max-w-6xl mx-auto px-4 py-5 space-y-5">
         {!isReadOnly && (
             <div className="sm:hidden grid grid-cols-3 gap-2">
-                <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-xs font-bold"><Upload size={14}/> Import</button>
-                <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-xs font-bold"><Download size={14}/> Export</button>
-                <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2 bg-slate-100 text-red-500 rounded-lg text-xs font-bold"><LogOut size={14}/> Logout</button>
+                <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2.5 bg-blue-50 text-blue-700 border border-blue-100 rounded-xl text-xs font-bold"><Upload size={14}/> Import</button>
+                <button onClick={exportCSV} className="flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 rounded-xl text-xs font-bold"><Download size={14}/> Export</button>
+                <button onClick={handleLogout} className="flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-100 text-red-500 rounded-xl text-xs font-bold"><LogOut size={14}/> Logout</button>
             </div>
         )}
         
-        {/* Mobile Share Button if logged in */}
         {!isReadOnly && (
             <div className="sm:hidden grid grid-cols-2 gap-2">
-                <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-50 text-slate-600 border border-slate-100 rounded-lg text-xs font-bold"><Printer size={14}/> Print Game Sheet</button>
-                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold"><Share2 size={14}/> Share Profile</button>
+                <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14}/> Print Game Sheet</button>
+                <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold"><Share2 size={14}/> Share Profile</button>
             </div>
         )}
 
@@ -839,37 +1087,37 @@ const BasketballTrackerContent = () => {
             <div className="text-center py-10"><Loader2 className="animate-spin mx-auto text-orange-500"/></div>
         ) : stats ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-slate-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-slate-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">Games</div>
                 <div className="text-2xl font-bold">{currentSeasonGames.length} <span className="text-xs text-gray-400 font-normal">({stats.record})</span></div>
              </div>
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-orange-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-orange-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">PPG</div>
                 <div className="text-2xl font-bold">{stats.avgs.ppg}</div>
              </div>
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-blue-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-blue-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">RPG</div>
                 <div className="text-2xl font-bold">{stats.avgs.rpg} <span className="text-[10px] text-gray-400 block -mt-1">{stats.totals.oreb} OFF / {stats.totals.dreb} DEF</span></div>
              </div>
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-green-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-green-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">APG</div>
                 <div className="text-2xl font-bold">{stats.avgs.apg}</div>
              </div>
              
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-purple-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-purple-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">Steals</div>
                 <div className="text-2xl font-bold">{stats.avgs.spg}</div>
              </div>
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-400">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-red-400">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">Turnovers</div>
                 <div className="text-2xl font-bold">{stats.avgs.topg}</div>
              </div>
-             <div className="bg-white p-3 rounded-xl shadow-sm border-l-4 border-yellow-500">
+             <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-yellow-500">
                 <div className="text-[10px] font-bold text-gray-400 uppercase">Fouls</div>
                 <div className="text-2xl font-bold">{stats.avgs.pfpg}</div>
              </div>
              
-             <div className="col-span-2 md:col-span-1 bg-white p-3 rounded-xl shadow-sm border-l-4 border-red-600 flex flex-col justify-center">
+             <div className="col-span-2 md:col-span-1 bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-red-600 flex flex-col justify-center">
                 <div className="flex items-center gap-2 mb-1 text-red-600"><Target size={12}/><span className="text-[10px] font-bold uppercase">Shooting</span></div>
                 <div className="grid grid-cols-3 gap-2 text-center divide-x">
                    <div><div className="text-lg font-bold">{stats.avgs.ftPct}%</div><div className="text-[9px] uppercase text-gray-400">FT</div></div>
@@ -879,7 +1127,7 @@ const BasketballTrackerContent = () => {
              </div>
           </div>
         ) : (
-          <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-xl">
+          <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-2xl">
               <Activity className="mx-auto mb-2 opacity-50"/>
               <p className="mb-4">No games in {seasons.find(s => s.id === activeSeasonId)?.name || 'this view'}.</p>
               <div className="text-sm text-blue-600 opacity-75">
@@ -888,7 +1136,7 @@ const BasketballTrackerContent = () => {
           </div>
         )}
 
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 text-xs text-gray-500 uppercase border-b border-slate-200">
               <tr>
@@ -907,37 +1155,37 @@ const BasketballTrackerContent = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {sortedGames.map(g => (
-                <tr key={g.id} onClick={() => openEdit(g)} className="hover:bg-slate-50 cursor-pointer">
-                  <td className="px-3 py-3 font-medium whitespace-nowrap">{g.date}</td>
-                  <td className="px-3 py-3 truncate max-w-[100px]">{g.opponent}</td>
-                  <td className="px-3 py-3"><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${g.result==='W'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{g.result}</span> <span className="text-[10px] text-gray-400">{g.score}</span></td>
-                  <td className="px-3 py-3 font-bold">{g.pts}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.ftm}-{g.fta}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg2m}-{g.fg2a}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-gray-500">{g.fg3m}-{g.fg3a}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.oreb}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.dreb}</td>
-                  <td className="px-3 py-3 font-bold text-blue-700 bg-blue-50">{g.reb}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.ast}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.stl}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.blk}</td>
-                  <td className="px-3 py-3 text-gray-500">{g.to}</td>
-                  <td className="px-3 py-3 font-bold text-gray-600">{g.pf}</td>
-                  <td className="px-3 py-3 text-right flex items-center justify-end gap-2">
+                <tr key={g.id} onClick={() => openEdit(g)} className="hover:bg-slate-50 cursor-pointer active:bg-slate-100">
+                  <td className="px-3 py-3.5 font-medium whitespace-nowrap">{g.date}</td>
+                  <td className="px-3 py-3.5 truncate max-w-[100px]">{g.opponent}</td>
+                  <td className="px-3 py-3.5"><span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${g.result==='W'?'bg-green-100 text-green-700':'bg-red-100 text-red-700'}`}>{g.result}</span> <span className="text-[10px] text-gray-400">{g.score}</span></td>
+                  <td className="px-3 py-3.5 font-bold">{g.pts}</td>
+                  <td className="px-3 py-3.5 text-xs font-mono text-gray-500">{g.ftm}-{g.fta}</td>
+                  <td className="px-3 py-3.5 text-xs font-mono text-gray-500">{g.fg2m}-{g.fg2a}</td>
+                  <td className="px-3 py-3.5 text-xs font-mono text-gray-500">{g.fg3m}-{g.fg3a}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.oreb}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.dreb}</td>
+                  <td className="px-3 py-3.5 font-bold text-blue-700 bg-blue-50">{g.reb}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.ast}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.stl}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.blk}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.to}</td>
+                  <td className="px-3 py-3.5 font-bold text-gray-600">{g.pf}</td>
+                  <td className="px-3 py-3.5 text-right flex items-center justify-end gap-2">
                     {g.videoUrl && (
                         <a 
                            href={g.videoUrl} 
                            target="_blank" 
                            rel="noreferrer"
                            onClick={(e) => e.stopPropagation()}
-                           className="text-blue-500 hover:text-blue-700 p-1 bg-blue-50 rounded"
+                           className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 rounded-lg"
                            title="Watch Game Video"
                         >
                            <Video size={16} />
                         </a>
                     )}
                     
-                    {!isReadOnly && <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>}
+                    {!isReadOnly && <button onClick={(e)=>{e.stopPropagation(); setGameToDelete(g.id)}} className="text-gray-300 hover:text-red-500 p-1"><Trash2 size={16}/></button>}
                   </td>
                 </tr>
               ))}
@@ -946,202 +1194,21 @@ const BasketballTrackerContent = () => {
         </div>
       </main>
 
-      {/* Edit Modal - Only Show if NOT Read Only */}
-      {isModalOpen && !isReadOnly && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
-            <div className="p-4 border-b flex justify-between items-center sticky top-0 bg-white z-10">
-              <h3 className="font-bold text-lg">{editingGame ? 'Edit Game' : 'Add Game'}</h3>
-              <button onClick={() => setIsModalOpen(false)}><X size={20} className="text-gray-400" /></button>
-            </div>
-            <form onSubmit={saveGame} className="p-4 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Date</label><input required type="date" name="date" value={formData.date} onChange={handleInput} className="w-full border rounded p-2"/></div>
-                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Opponent</label><input required type="text" name="opponent" value={formData.opponent} onChange={handleInput} className="w-full border rounded p-2"/></div>
-                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Result</label><select name="result" value={formData.result} onChange={handleInput} className="w-full border rounded p-2"><option value="W">Win</option><option value="L">Loss</option></select></div>
-                <div><label className="text-[10px] font-bold text-gray-500 uppercase">Score</label><input type="text" name="score" value={formData.score} onChange={handleInput} placeholder="50-48" className="w-full border rounded p-2"/></div>
-              </div>
-
-              {/* MODE TOGGLE */}
-              <div className="flex bg-slate-100 rounded-xl p-1">
-                <button
-                  type="button"
-                  onClick={() => setEntryMode('manual')}
-                  className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    entryMode === 'manual' 
-                      ? 'bg-white text-slate-800 shadow-sm' 
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Manual Entry
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEntryMode('live')}
-                  className={`flex-1 py-2.5 rounded-lg text-sm font-bold transition-all ${
-                    entryMode === 'live' 
-                      ? 'bg-orange-600 text-white shadow-sm' 
-                      : 'text-slate-500'
-                  }`}
-                >
-                  Quick Tap
-                </button>
-              </div>
-
-              {/* ========== QUICK TAP MODE ========== */}
-              {entryMode === 'live' && (
-                <div className="space-y-4">
-                  {/* Points summary */}
-                  <div className="bg-orange-50 border border-orange-100 rounded-xl p-3 flex items-center justify-between">
-                    <div className="text-sm font-bold text-orange-800">Live Points</div>
-                    <div className="text-3xl font-black text-orange-600">{formData.pts}</div>
-                  </div>
-
-                  {/* Shooting */}
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Shooting</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={() => incrementStat('fg3m')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-green-700">3PT Made</span>
-                        <span className="text-2xl font-black text-green-600">{formData.fg3m}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('fg3miss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-red-600">3PT Miss</span>
-                        <span className="text-2xl font-black text-red-500">{formData.fg3miss}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('fg2m')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-green-700">2PT Made</span>
-                        <span className="text-2xl font-black text-green-600">{formData.fg2m}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('fg2miss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-red-600">2PT Miss</span>
-                        <span className="text-2xl font-black text-red-500">{formData.fg2miss}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('ftm')} className="bg-green-50 border-2 border-green-200 active:bg-green-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-green-700">FT Made</span>
-                        <span className="text-2xl font-black text-green-600">{formData.ftm}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('ftmiss')} className="bg-red-50 border-2 border-red-200 active:bg-red-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-red-600">FT Miss</span>
-                        <span className="text-2xl font-black text-red-500">{formData.ftmiss}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Rebounds */}
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Rebounds</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button type="button" onClick={() => incrementStat('oreb')} className="bg-blue-50 border-2 border-blue-200 active:bg-blue-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-blue-700">Off Reb</span>
-                        <span className="text-2xl font-black text-blue-600">{formData.oreb}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('dreb')} className="bg-blue-50 border-2 border-blue-200 active:bg-blue-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-blue-700">Def Reb</span>
-                        <span className="text-2xl font-black text-blue-600">{formData.dreb}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Other stats */}
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-gray-400 mb-2">Other</div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <button type="button" onClick={() => incrementStat('ast')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-slate-600">Assist</span>
-                        <span className="text-xl font-black text-slate-800">{formData.ast}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('stl')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-slate-600">Steal</span>
-                        <span className="text-xl font-black text-slate-800">{formData.stl}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('blk')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-slate-600">Block</span>
-                        <span className="text-xl font-black text-slate-800">{formData.blk}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('to')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1">
-                        <span className="text-xs font-bold text-slate-600">Turnover</span>
-                        <span className="text-xl font-black text-slate-800">{formData.to}</span>
-                      </button>
-                      <button type="button" onClick={() => incrementStat('pf')} className="bg-slate-50 border-2 border-slate-200 active:bg-slate-100 rounded-xl p-3 flex flex-col items-center gap-1 col-span-2">
-                        <span className="text-xs font-bold text-slate-600">Foul</span>
-                        <span className="text-xl font-black text-slate-800">{formData.pf}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Undo */}
-                  <button 
-                    type="button" 
-                    onClick={undoLast}
-                    disabled={historyStack.length === 0}
-                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-bold disabled:opacity-40 active:bg-slate-50"
-                  >
-                    <Undo2 size={18} /> Undo Last Tap
-                  </button>
-                </div>
-              )}
-
-              {/* ========== MANUAL MODE ========== */}
-              {entryMode === 'manual' && (
-                <>
-                  <div className="bg-slate-50 p-3 rounded-lg space-y-2">
-                    <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold uppercase text-gray-500">Shot Tracking</span> <span className="text-[10px] bg-orange-100 text-orange-700 px-2 rounded font-bold">Total: {formData.pts} PTS</span></div>
-                    {[{l:'Free Throw (1pt)', m:'ftm', x:'ftmiss', a:'fta'}, {l:'2-Point FG', m:'fg2m', x:'fg2miss', a:'fg2a'}, {l:'3-Point FG', m:'fg3m', x:'fg3miss', a:'fg3a'}].map(row => (
-                      <div key={row.m} className="flex items-center gap-2 text-sm bg-white p-2 rounded border border-slate-100">
-                        <div className="w-24 font-bold text-gray-600 text-xs">{row.l}</div>
-                        <div className="flex-1"><span className="text-[9px] text-green-600 block uppercase font-bold">Made</span><input type="number" min="0" name={row.m} value={formData[row.m]} onChange={handleInput} className="w-full border-b-2 border-green-100 focus:border-green-500 outline-none py-1 font-bold text-lg text-center"/></div>
-                        <div className="flex-1"><span className="text-[9px] text-red-400 block uppercase font-bold">Missed</span><input type="number" min="0" name={row.x} value={formData[row.x]} onChange={handleInput} className="w-full border-b-2 border-red-100 focus:border-red-500 outline-none py-1 font-bold text-lg text-center text-red-500"/></div>
-                        <div className="w-10 text-center"><span className="text-[9px] text-gray-400 block uppercase">Att</span><div className="font-mono text-gray-500 mt-1 font-bold">{formData[row.a]}</div></div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-3">
-                     <div><label className="text-[10px] font-bold text-gray-500 uppercase">Off. Reb</label><input type="number" min="0" name="oreb" value={formData.oreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
-                     <div><label className="text-[10px] font-bold text-gray-500 uppercase">Def. Reb</label><input type="number" min="0" name="dreb" value={formData.dreb} onChange={handleInput} className="w-full border rounded p-2 text-center"/></div>
-                     <div><label className="text-[10px] font-bold text-blue-500 uppercase">Total Reb</label><div className="w-full bg-blue-50 border border-blue-100 rounded p-2 text-center font-bold text-blue-700">{formData.reb}</div></div>
-                  </div>
-                  
-                  <div className="grid grid-cols-5 gap-2">
-                     {[{l:'AST',n:'ast'},{l:'STL',n:'stl'},{l:'BLK',n:'blk'},{l:'TO',n:'to'},{l:'PF',n:'pf'}].map(s => (
-                       <div key={s.n}><label className="text-[10px] font-bold text-gray-500 uppercase block text-center">{s.l}</label><input type="number" min="0" name={s.n} value={formData[s.n]} onChange={handleInput} className="w-full border rounded p-2 text-center font-bold text-gray-700"/></div>
-                     ))}
-                  </div>
-                </>
-              )}
-
-              <div>
-                  <label className="text-[10px] font-bold text-gray-500 uppercase">Game Video URL</label>
-                  <input type="url" name="videoUrl" value={formData.videoUrl} onChange={handleInput} placeholder="https://drive.google.com/..." className="w-full border rounded p-2 text-sm text-blue-600"/>
-              </div>
-
-              <div><label className="text-[10px] font-bold text-gray-500 uppercase">Notes</label><textarea rows="2" name="notes" value={formData.notes} onChange={handleInput} className="w-full border rounded p-2 text-sm"/></div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded font-medium">Cancel</button>
-                <button type="submit" className="px-6 py-2 bg-orange-600 text-white font-bold rounded shadow hover:bg-orange-700">Save Game</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {isSeasonModalOpen && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-             <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+             <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
                  <h3 className="font-bold text-lg mb-4">Create New Season</h3>
                  <input 
                     autoFocus
                     type="text" 
                     placeholder="e.g. Summer League 2024"
-                    className="w-full border rounded p-2 mb-4"
+                    className="w-full border rounded-xl p-3 mb-4"
                     value={newSeasonName}
                     onChange={(e) => setNewSeasonName(e.target.value)}
                  />
                  <div className="flex justify-end gap-2">
-                     <button onClick={() => setIsSeasonModalOpen(false)} className="px-4 py-2 text-gray-600">Cancel</button>
-                     <button onClick={handleCreateSeason} className="px-4 py-2 bg-orange-600 text-white rounded font-bold">Create</button>
+                     <button onClick={() => setIsSeasonModalOpen(false)} className="px-4 py-2.5 text-gray-600">Cancel</button>
+                     <button onClick={handleCreateSeason} className="px-5 py-2.5 bg-orange-600 text-white rounded-xl font-bold">Create</button>
                  </div>
              </div>
           </div>
@@ -1149,18 +1216,18 @@ const BasketballTrackerContent = () => {
 
       {gameToDelete && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-           <div className="bg-white p-6 rounded-xl shadow-xl max-w-sm w-full">
+           <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
              <h3 className="font-bold text-lg text-red-600 flex items-center gap-2"><Layout/> Delete Game?</h3>
              <p className="text-gray-600 my-4 text-sm">Are you sure? This cannot be undone.</p>
              <div className="flex justify-end gap-2">
-               <button onClick={() => setGameToDelete(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded">Cancel</button>
-               <button onClick={deleteGame} className="px-4 py-2 bg-red-600 text-white rounded font-bold">Delete</button>
+               <button onClick={() => setGameToDelete(null)} className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl">Cancel</button>
+               <button onClick={deleteGame} className="px-5 py-2.5 bg-red-600 text-white rounded-xl font-bold">Delete</button>
              </div>
            </div>
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-2">v24.0 - Live Quick Tap Mode</div>
+      <div className="text-center text-[10px] text-gray-300 pb-4">v25.0 - Full Screen Game Entry</div>
     </div>
   );
 };
