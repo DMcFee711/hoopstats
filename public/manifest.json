@@ -1,0 +1,19 @@
+{
+  "name": "HoopStats",
+  "short_name": "HoopStats",
+  "description": "Track basketball game stats, shooting splits, and season averages.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#ea580c",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

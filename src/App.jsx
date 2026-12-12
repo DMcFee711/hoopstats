@@ -25,6 +25,9 @@ import { printGameSheet } from './lib/printSheet';
 import LoginScreen from './components/LoginScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import AddEditGame from './components/AddEditGame';
+import Toast from './components/Toast';
+import { safeExternalUrl } from './lib/url';
+import { toCsvField } from './lib/csv';
 
 const BasketballTrackerContent = () => {
   const [user, setUser] = useState(null);
@@ -53,8 +56,20 @@ const BasketballTrackerContent = () => {
   const [entryMode, setEntryMode] = useState('manual');
   const [historyStack, setHistoryStack] = useState([]);
 
+  const [toast, setToast] = useState(null);
+  const [videoUrlError, setVideoUrlError] = useState('');
+
   const fb = useRef({ auth: null, db: null });
   const fileInputRef = useRef(null);
+  const toastTimer = useRef(null);
+
+  const showToast = (message, type = 'error') => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ message, type, id: Date.now() });
+    toastTimer.current = setTimeout(() => setToast(null), type === 'error' ? 6000 : 3500);
+  };
+
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -86,10 +101,9 @@ const BasketballTrackerContent = () => {
   useEffect(() => {
     const targetUid = sharedUid || (user ? user.uid : null);
 
-    if (!targetUid || !fb.current.db) {
-      if (!targetUid) setAllGames([]);
-      return;
-    }
+    // No signed-in user or shared profile yet: nothing to subscribe to.
+    // (Signing out reloads the page, so stale games never linger.)
+    if (!targetUid || !fb.current.db) return;
 
     setDataLoading(true);
     const { db } = fb.current;
@@ -120,7 +134,8 @@ const BasketballTrackerContent = () => {
       setDataLoading(false);
     }, (err) => {
       console.error('Sync Error', err);
-      if (err.code === 'permission-denied') alert('This profile is private.');
+      if (err.code === 'permission-denied') showToast('This profile is private or the link is no longer valid.');
+      else showToast('Could not load stats. Check your connection and try again.');
       setDataLoading(false);
     });
 
@@ -135,7 +150,9 @@ const BasketballTrackerContent = () => {
       await signInWithPopup(fb.current.auth, provider);
     } catch (error) {
       console.error('Login Failed', error);
-      alert('Login failed. Please check your browser popup blocker settings.');
+      if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+        showToast('Sign-in failed. Please allow pop-ups for this site and try again.');
+      }
     }
     setLoginLoading(false);
   };
@@ -152,8 +169,14 @@ const BasketballTrackerContent = () => {
 
   const copyShareLink = () => {
     if (!user) return;
-    navigator.clipboard.writeText(`${window.location.origin}?uid=${user.uid}`);
-    alert('Link copied! Send it to Grandma.');
+    const link = `${window.location.origin}?uid=${user.uid}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(link)
+        .then(() => showToast('Share link copied! Anyone with this link can view your stats.', 'success'))
+        .catch(() => showToast(`Copy this share link: ${link}`, 'info'));
+    } else {
+      showToast(`Copy this share link: ${link}`, 'info');
+    }
   };
 
   const currentSeasonGames = useMemo(() => {
@@ -224,6 +247,7 @@ const BasketballTrackerContent = () => {
 
   const handleInput = (e) => {
     const { name, value, type } = e.target;
+    if (name === 'videoUrl') setVideoUrlError('');
     const val = type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value;
     setFormData((prev) => recalculateDerived({ ...prev, [name]: val }));
   };
@@ -245,12 +269,20 @@ const BasketballTrackerContent = () => {
     setFormData({ ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] });
     setHistoryStack([]);
     setEntryMode('live');
+    setVideoUrlError('');
     setIsModalOpen(true);
   };
 
   const saveGame = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isReadOnly) return;
+    const rawVideoUrl = (formData.videoUrl || '').trim();
+    if (rawVideoUrl && !safeExternalUrl(rawVideoUrl)) {
+      setVideoUrlError('Enter a full web link starting with http:// or https://');
+      showToast('Fix the Game Video URL before saving.');
+      return;
+    }
+    setVideoUrlError('');
     const gameId = editingGame ? String(editingGame) : String(Date.now());
     const targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
     const newGame = { ...formData, id: gameId, seasonId: targetSeasonId };
@@ -262,7 +294,7 @@ const BasketballTrackerContent = () => {
         setHistoryStack([]);
       } catch (err) {
         console.error('Save Failed', err);
-        alert('Save failed. Check connection.');
+        showToast('Save failed. Check your connection and try again.');
       }
     }
   };
@@ -271,8 +303,13 @@ const BasketballTrackerContent = () => {
     if (!gameToDelete || isReadOnly) return;
     const ref = getUserRef(String(gameToDelete));
     if (ref) {
-      await deleteDoc(ref);
-      setGameToDelete(null);
+      try {
+        await deleteDoc(ref);
+        setGameToDelete(null);
+      } catch (err) {
+        console.error('Delete Failed', err);
+        showToast('Delete failed. Check your connection and try again.');
+      }
     }
   };
 
@@ -281,22 +318,28 @@ const BasketballTrackerContent = () => {
     const rows = allGames.map((g) => {
       const sName = seasons.find((s) => s.id === g.seasonId)?.name || 'Default';
       return [
-        `"${sName}"`, g.date, `"${g.opponent}"`, g.result, g.score, g.pts, g.oreb, g.dreb, g.reb, g.ast, g.stl, g.blk, g.to, g.pf,
-        g.ftm, g.fta, g.fg2m, g.fg2a, g.fg3m, g.fg3a, `"${g.notes}"`, `"${g.videoUrl || ''}"`
+        toCsvField(sName), g.date, toCsvField(g.opponent), g.result, g.score, g.pts, g.oreb, g.dreb, g.reb, g.ast, g.stl, g.blk, g.to, g.pf,
+        g.ftm, g.fta, g.fg2m, g.fg2a, g.fg3m, g.fg3a, toCsvField(g.notes), toCsvField(g.videoUrl)
       ].join(',');
     });
     const blob = new Blob([[head.join(','), ...rows].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = 'stats.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const openEdit = (g) => {
     if (isReadOnly) {
-      if (g.videoUrl) window.open(g.videoUrl, '_blank');
+      if (g.videoUrl) {
+        const safe = safeExternalUrl(g.videoUrl);
+        if (safe) window.open(safe, '_blank', 'noopener,noreferrer');
+        else showToast("This game's video link isn't a valid web address.");
+      }
       return;
     }
     setEditingGame(g.id);
+    setVideoUrlError('');
     let d = { ...INITIAL_FORM_STATE, ...g };
     if (!d.ftmiss) d.ftmiss = Math.max(0, (d.fta || 0) - (d.ftm || 0));
     if (!d.fg2miss) d.fg2miss = Math.max(0, (d.fg2a || 0) - (d.fg2m || 0));
@@ -365,13 +408,19 @@ const BasketballTrackerContent = () => {
           setSeasons(currentSeasonsList);
           await setDoc(doc(db, 'users', user.uid, 'games', '_SEASONS_'), { seasons: currentSeasonsList, activeSeasonId, _hidden: true });
         }
-        alert(`Import Complete!\nAdded: ${importedCount}\nSkipped (Duplicates): ${skippedCount}`);
-        event.target.value = null;
+        showToast(`Import complete: added ${importedCount}, skipped ${skippedCount} duplicate${skippedCount === 1 ? '' : 's'}.`, 'success');
       } catch (err) {
-        alert('Error parsing CSV: ' + err.message);
+        console.error('Import Failed', err);
+        showToast('Could not import that CSV: ' + err.message);
+      } finally {
+        event.target.value = null;
       }
     };
     reader.readAsText(file);
+  };
+
+  const handlePrint = () => {
+    if (!printGameSheet()) showToast('Allow pop-ups for this site to print the game sheet.');
   };
 
   const triggerImport = () => { if (fileInputRef.current) fileInputRef.current.click(); };
@@ -410,12 +459,20 @@ const BasketballTrackerContent = () => {
   }
 
   if (!user && !isReadOnly) {
-    return <LoginScreen onLogin={handleLogin} loading={loginLoading} />;
+    return (
+      <>
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <LoginScreen onLogin={handleLogin} loading={loginLoading} />
+      </>
+    );
   }
 
   if (isModalOpen && !isReadOnly) {
     return (
+      <>
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
       <AddEditGame
+        videoUrlError={videoUrlError}
         editingGame={editingGame}
         formData={formData}
         entryMode={entryMode}
@@ -427,12 +484,14 @@ const BasketballTrackerContent = () => {
         onIncrementStat={incrementStat}
         onUndo={undoLast}
       />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
 
       {isReadOnly && (
         <div className="bg-orange-600 text-white text-center py-2 text-sm font-bold flex items-center justify-center gap-2">
@@ -489,7 +548,7 @@ const BasketballTrackerContent = () => {
             {!isReadOnly && (
               <>
                 <div className="h-6 w-px bg-slate-200 hidden sm:block" />
-                <button onClick={printGameSheet} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg" title="Print Game Sheet"><Printer size={18} /></button>
+                <button onClick={handlePrint} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg" title="Print Game Sheet"><Printer size={18} /></button>
                 <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16} /> Import</button>
                 <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16} /> Export</button>
                 <button onClick={openNewGame} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95"><Plus size={16} /> Add</button>
@@ -515,7 +574,7 @@ const BasketballTrackerContent = () => {
         )}
         {!isReadOnly && (
           <div className="sm:hidden grid grid-cols-2 gap-2">
-            <button onClick={printGameSheet} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14} /> Print Sheet</button>
+            <button onClick={handlePrint} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14} /> Print Sheet</button>
             <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold"><Share2 size={14} /> Share</button>
           </div>
         )}
@@ -573,7 +632,7 @@ const BasketballTrackerContent = () => {
               <div className="flex justify-between items-center mt-3 text-xs text-gray-400">
                 <div className="flex gap-3"><span>FT {g.ftm}-{g.fta}</span><span>2PT {g.fg2m}-{g.fg2a}</span><span>3PT {g.fg3m}-{g.fg3a}</span></div>
                 <div className="flex items-center gap-2">
-                  {g.videoUrl && <a href={g.videoUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-500 p-1"><Video size={16} /></a>}
+                  {safeExternalUrl(g.videoUrl) && <a href={safeExternalUrl(g.videoUrl)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-500 p-1"><Video size={16} /></a>}
                   {!isReadOnly && <button onClick={(e) => { e.stopPropagation(); setGameToDelete(g.id); }} className="text-gray-300 hover:text-red-500 p-1"><Trash2 size={16} /></button>}
                 </div>
               </div>
@@ -613,7 +672,7 @@ const BasketballTrackerContent = () => {
                   <td className="px-3 py-3.5 text-gray-500">{g.to}</td>
                   <td className="px-3 py-3.5 font-bold text-gray-600">{g.pf}</td>
                   <td className="px-3 py-3.5 text-right flex items-center justify-end gap-2">
-                    {g.videoUrl && <a href={g.videoUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 rounded-lg" title="Watch"><Video size={16} /></a>}
+                    {safeExternalUrl(g.videoUrl) && <a href={safeExternalUrl(g.videoUrl)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 rounded-lg" title="Watch"><Video size={16} /></a>}
                     {!isReadOnly && <button onClick={(e) => { e.stopPropagation(); setGameToDelete(g.id); }} className="text-gray-300 hover:text-red-500 p-1"><Trash2 size={16} /></button>}
                   </td>
                 </tr>
