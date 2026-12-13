@@ -1,113 +1,356 @@
 import { escapeHtml } from './html';
 
+const SHOTS = ['Free Throw', '2-Point FG', '3-Point FG'];
+const BOX_STATS = ['OFF REB', 'DEF REB', 'ASSIST', 'STEAL', 'BLOCK', 'TURNOVER'];
+const TALLY_COUNT = 15;
+const FOUL_MARKS = [1, 2, 3, 4, 5, 6];
+
+/**
+ * Blank two-game sheet for pen-and-paper tracking.
+ * Sized to print on one US Letter page inside standard (about 0.5–0.75in) margins.
+ * autoprint is on for the popup; verification can pass false and render the same markup.
+ */
+export function buildGameSheetHtml({ autoprint = true } = {}) {
+  const cards = [0, 1].map(() => renderCard()).join('');
+  const printScript = autoprint
+    ? '<script>window.onload=function(){window.print();}</script>'
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HoopStats Game Sheet</title>
+  <style>
+    /* One US Letter page. The sheet is about 7.5in tall, so it still fits when
+       the print dialog uses roughly 0.5in to 1in margins. */
+    @page {
+      size: letter portrait;
+      margin: 0.5in;
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      color-scheme: only light;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #111;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    .sheet {
+      display: flex;
+      flex-direction: column;
+      gap: 0.13in;
+      width: 100%;
+    }
+
+    .card {
+      border: 2px solid #000;
+      padding: 0.09in 0.11in 0.08in;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .head-wrap {
+      border-bottom: 2px solid #000;
+      padding-bottom: 0.05in;
+      margin-bottom: 0.07in;
+    }
+
+    table { border-collapse: collapse; }
+
+    .head {
+      width: 100%;
+      table-layout: fixed;
+    }
+
+    /* Brand stays on one line; the fill-in fields share the rest and cannot
+       grow past the card (table-layout: fixed + overflow: hidden). */
+    .col-brand { width: 27%; }
+    .col-date { width: 17%; }
+    .col-opp { width: 28%; }
+    .col-score { width: 16%; }
+    .col-wl { width: 12%; }
+
+    .brand, .field {
+      vertical-align: bottom;
+      line-height: 1;
+      padding: 0 0.05in 0.03in 0;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .brand {
+      font-size: 12pt;
+      font-weight: 800;
+      letter-spacing: -0.045em;
+      text-transform: uppercase;
+      text-align: left;
+    }
+
+    .field {
+      font-size: 8pt;
+      font-weight: 700;
+      text-align: left;
+      border-bottom: 1.25px solid #000;
+    }
+
+    .shots {
+      width: 100%;
+      table-layout: fixed;
+      margin-bottom: 0.08in;
+    }
+
+    .col-shot { width: 0.98in; }
+
+    .shots > thead > tr > th {
+      font-size: 7.5pt;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      text-align: center;
+      padding: 0 0.04in 0.04in;
+      border-bottom: 1px solid #d1d5db;
+      color: #111;
+    }
+
+    .shots > thead > tr > th:first-child { text-align: left; padding-left: 0; }
+
+    .shots > tbody > tr > th,
+    .shots > tbody > tr > td {
+      height: 0.30in;
+      vertical-align: middle;
+      border-bottom: 1px dotted #d4d4d8;
+      padding: 0;
+    }
+
+    .shots > tbody > tr > th {
+      font-size: 9pt;
+      font-weight: 700;
+      text-align: left;
+      white-space: nowrap;
+      padding-right: 0.06in;
+    }
+
+    .shots > tbody > tr > td { padding: 0 0.04in; }
+
+    /* 15 equal cells, one row. Circles scale down inside the cell so the last
+       dot cannot wrap under the first, and the three shot rows share columns. */
+    .dots {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: separate;
+      border-spacing: 0.02in 0;
+    }
+
+    .dots td {
+      height: auto;
+      border: 0;
+      padding: 0;
+      text-align: center;
+      vertical-align: middle;
+    }
+
+    .dot {
+      display: block;
+      width: 82%;
+      max-width: 0.15in;
+      margin: 0 auto;
+      aspect-ratio: 1 / 1;
+      border: 1.5px solid;
+      border-radius: 50%;
+    }
+
+    .dots-make .dot { color: #15803d; border-color: #15803d; }
+    .dots-miss .dot { color: #f87171; border-color: #f87171; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.06in;
+      margin-bottom: 0.08in;
+    }
+
+    .stat, .fouls, .notes {
+      border: 1.5px solid #000;
+      min-width: 0;
+    }
+
+    .stat { height: 1.12in; }
+
+    .stat-label, .box-label {
+      font-size: 7pt;
+      font-weight: 700;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      background: #f3f4f6;
+      color: #111;
+      line-height: 1.3;
+      padding: 0.015in 0.02in;
+    }
+
+    .bottom {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35in) minmax(0, 1fr);
+      gap: 0.08in;
+    }
+
+    .fouls, .notes { height: 0.62in; }
+
+    .pips {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.03in;
+      padding: 0.05in 0.05in 0;
+    }
+
+    .pip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      aspect-ratio: 1 / 1;
+      max-height: 0.17in;
+      width: 100%;
+      max-width: 0.17in;
+      margin: 0 auto;
+      border: 1px solid #000;
+      font-size: 7pt;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .notes-label {
+      font-size: 7.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: #9ca3af;
+      padding: 0.03in 0.06in 0;
+    }
+
+    .footer {
+      margin: 0;
+      padding: 0;
+      text-align: center;
+      font-size: 8pt;
+      line-height: 1.2;
+      color: #9ca3af;
+    }
+
+    @media print {
+      html, body, .stat-label, .box-label, .dot {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    ${cards}
+    <p class="footer">Print this sheet to track stats manually during the game.</p>
+  </main>
+  ${printScript}
+</body>
+</html>`;
+}
+
+function tallyDots(kind) {
+  const cells = Array.from({ length: TALLY_COUNT }, () => '<td><span class="dot"></span></td>').join('');
+  return `<table class="dots dots-${kind}"><tbody><tr>${cells}</tr></tbody></table>`;
+}
+
+function renderCard() {
+  const shotRows = SHOTS.map(
+    (label) => `
+      <tr>
+        <th scope="row">${escapeHtml(label)}</th>
+        <td class="makes">${tallyDots('make')}</td>
+        <td class="misses">${tallyDots('miss')}</td>
+      </tr>`
+  ).join('');
+
+  const statCells = BOX_STATS.map(
+    (stat) => `
+      <div class="stat">
+        <div class="stat-label">${escapeHtml(stat)}</div>
+      </div>`
+  ).join('');
+
+  const fouls = FOUL_MARKS.map((n) => `<span class="pip">${escapeHtml(n)}</span>`).join('');
+
+  return `
+    <section class="card">
+      <div class="head-wrap">
+        <table class="head">
+          <colgroup>
+            <col class="col-brand">
+            <col class="col-date">
+            <col class="col-opp">
+            <col class="col-score">
+            <col class="col-wl">
+          </colgroup>
+          <tbody>
+            <tr>
+              <th class="brand" scope="row">HoopStats Log</th>
+              <td class="field">Date:</td>
+              <td class="field">Opponent:</td>
+              <td class="field">Score:</td>
+              <td class="field">W / L</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <table class="shots">
+        <colgroup>
+          <col class="col-shot">
+          <col>
+          <col>
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Shot Type</th>
+            <th scope="col">Makes (Tally)</th>
+            <th scope="col">Misses (Tally)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${shotRows}
+        </tbody>
+      </table>
+      <div class="stats">
+        ${statCells}
+      </div>
+      <div class="bottom">
+        <div class="fouls">
+          <div class="box-label">Fouls</div>
+          <div class="pips">${fouls}</div>
+        </div>
+        <div class="notes">
+          <div class="notes-label">Game Notes</div>
+        </div>
+      </div>
+    </section>`;
+}
+
 /** Open a printable blank game sheet in a new window. */
 export function printGameSheet() {
   const w = window.open('', '_blank');
-  if (!w) return false; // pop-up blocked
-  const html = `
-    <html>
-    <head>
-      <title>HoopStats Game Sheet</title>
-      <script src="https://cdn.tailwindcss.com"></script>
-      <style>
-         @media print {
-            body { -webkit-print-color-adjust: exact; }
-            .page-break { page-break-after: always; }
-         }
-         .circle { width: 14px; height: 14px; border: 1px solid #999; border-radius: 50%; display: inline-block; margin-right: 4px; }
-      </style>
-    </head>
-    <body class="bg-white text-black p-8 font-sans">
-
-      ${[1, 2]
-        .map(
-          () => `
-        <div class="border-2 border-black p-4 mb-8">
-           <div class="flex justify-between items-end border-b-2 border-black pb-2 mb-4">
-              <div>
-                  <h1 class="text-2xl font-black uppercase tracking-tighter">HoopStats Log</h1>
-              </div>
-              <div class="flex gap-8 text-sm font-bold">
-                 <div class="w-32 border-b border-black">Date:</div>
-                 <div class="w-48 border-b border-black">Opponent:</div>
-                 <div class="w-24 border-b border-black">Score:</div>
-                 <div class="w-16 border-b border-black">W / L</div>
-              </div>
-           </div>
-
-           <div class="mb-4">
-              <div class="flex text-xs font-bold uppercase border-b border-gray-300 mb-1">
-                  <div class="w-24">Shot Type</div>
-                  <div class="flex-1 text-center">Makes (Tally)</div>
-                  <div class="flex-1 text-center">Misses (Tally)</div>
-              </div>
-              ${
-                [
-                  { l: 'Free Throw', s: '1pt' },
-                  { l: '2-Point FG', s: '2pt' },
-                  { l: '3-Point FG', s: '3pt' },
-                ]
-                  .map(
-                    (r) => `
-                  <div class="flex items-center py-2 border-b border-dotted border-gray-300">
-                      <div class="w-24 font-bold text-sm">${escapeHtml(r.l)}</div>
-                      <div class="flex-1 px-2 leading-loose text-green-700">
-                         ${Array(15).fill('<div class="circle border-green-600"></div>').join('')}
-                      </div>
-                      <div class="flex-1 px-2 leading-loose text-red-400">
-                         ${Array(15).fill('<div class="circle border-red-300"></div>').join('')}
-                      </div>
-                  </div>
-              `
-                  )
-                  .join('')
-              }
-           </div>
-
-           <div class="grid grid-cols-6 gap-2 mb-4">
-              ${
-                ['OFF REB', 'DEF REB', 'ASSIST', 'STEAL', 'BLOCK', 'TURNOVER']
-                  .map(
-                    (stat) => `
-                 <div class="border border-black h-24 p-1">
-                    <div class="text-[10px] font-bold text-center uppercase bg-gray-100 mb-1">${escapeHtml(stat)}</div>
-                 </div>
-              `
-                  )
-                  .join('')
-              }
-           </div>
-
-           <div class="grid grid-cols-4 gap-4">
-               <div class="col-span-1 border border-black h-16 p-1">
-                   <div class="text-[10px] font-bold text-center uppercase bg-gray-100">FOULS</div>
-                   <div class="flex justify-center gap-1 mt-2">
-                      ${[1, 2, 3, 4, 5, 6]
-                        .map(
-                          (n) =>
-                            `<div class="w-4 h-4 border border-black text-[9px] text-center leading-3">${escapeHtml(n)}</div>`
-                        )
-                        .join('')}
-                   </div>
-               </div>
-               <div class="col-span-3 border border-black h-16 p-1">
-                   <div class="text-[10px] font-bold uppercase text-gray-400">Game Notes</div>
-               </div>
-           </div>
-        </div>
-      `
-        )
-        .join('')}
-
-      <div class="text-center text-xs text-gray-400 mt-4">Print this sheet to track stats manually during the game.</div>
-
-      <script>
-        window.onload = function() { window.print(); }
-      </script>
-    </body>
-    </html>
-  `;
-  w.document.write(html);
+  if (!w) return false;
+  w.document.open();
+  w.document.write(buildGameSheetHtml());
   w.document.close();
   return true;
 }
