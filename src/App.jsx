@@ -40,6 +40,7 @@ import {
   confirmRemoveFromList,
   rosterPlayerIds,
 } from './lib/players';
+import { rosterDocRef } from './lib/firestorePaths';
 import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
 import { getLegalPath } from './lib/legalPath';
 import { safeExternalUrl } from './lib/url';
@@ -145,9 +146,11 @@ const BasketballTrackerContent = () => {
 
     setDataLoading(true);
     const { db } = fb.current;
+    let unsubscribe = () => {};
+    try {
     const q = query(collection(db, 'users', targetUid, 'games'));
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
+    unsubscribe = onSnapshot(q, (snapshot) => {
       const loadedGames = [];
       let loadedConfigName = null;
       let loadedSeasons = null;
@@ -187,6 +190,10 @@ const BasketballTrackerContent = () => {
       else showToast('Could not load stats. Check your connection and try again.');
       setDataLoading(false);
     });
+    } catch (err) {
+      console.error('Games listener failed to start', err);
+      setDataLoading(false);
+    }
 
     return () => unsubscribe();
   }, [user, sharedUid, previewMode]);
@@ -204,7 +211,10 @@ const BasketballTrackerContent = () => {
       console.warn(`${label} sync unavailable`, err?.code || err);
     };
 
-    const unsubPlayers = onSnapshot(collection(db, 'users', targetUid, 'players'), (snap) => {
+    let unsubPlayers = () => {};
+    let unsubRoster = () => {};
+    try {
+    unsubPlayers = onSnapshot(collection(db, 'users', targetUid, 'players'), (snap) => {
       const next = snap.docs
         .filter((d) => d.id !== LEGACY_PLAYER_ID)
         .map((d) => ({ id: d.id, ...d.data() }));
@@ -219,9 +229,12 @@ const BasketballTrackerContent = () => {
       }
     }, ignoreUntilDeployed('Players'));
 
-    const unsubRoster = onSnapshot(doc(db, 'users', targetUid, 'roster'), (snap) => {
+    unsubRoster = onSnapshot(rosterDocRef(db, targetUid), (snap) => {
       setRoster(snap.exists() ? snap.data() : null);
     }, ignoreUntilDeployed('Roster'));
+    } catch (err) {
+      console.error('Roster listener failed to start', err);
+    }
 
     return () => {
       unsubPlayers();
@@ -233,8 +246,10 @@ const BasketballTrackerContent = () => {
   useEffect(() => {
     if (previewMode) return undefined;
     if (!user || !fb.current.db) return undefined;
+    let unsubscribe = () => {};
+    try {
     const ref = doc(fb.current.db, 'users', user.uid, 'billing', 'gameday');
-    const unsubscribe = onSnapshot(
+    unsubscribe = onSnapshot(
       ref,
       (snap) => setBillingDoc(snap.exists() ? snap.data() : null),
       (err) => {
@@ -243,6 +258,10 @@ const BasketballTrackerContent = () => {
         setBillingDoc(null);
       }
     );
+    } catch (err) {
+      console.error('Billing listener failed to start', err);
+      setBillingDoc(null);
+    }
     return () => unsubscribe();
   }, [user, previewMode]);
 
@@ -403,7 +422,7 @@ const BasketballTrackerContent = () => {
     showActivePlayer(id, player);
     if (previewMode || isReadOnly || !roster || !user || !fb.current.db) return;
     try {
-      await setDoc(doc(fb.current.db, 'users', user.uid, 'roster'), { activePlayerId: id }, { merge: true });
+      await setDoc(rosterDocRef(fb.current.db, user.uid), { activePlayerId: id }, { merge: true });
     } catch (err) {
       console.warn('Active player not saved', err?.code || err);
     }
@@ -454,8 +473,9 @@ const BasketballTrackerContent = () => {
     const ids = rosterPlayerIds([...extraPlayers.map((p) => p.id), player.id]);
     const previousIds = rosterPlayerIds(extraPlayers.map((p) => p.id));
     const previousActive = activePlayerIdRef.current;
-    const rosterRef = doc(fb.current.db, 'users', user.uid, 'roster');
+    let rosterRef;
     try {
+      rosterRef = rosterDocRef(fb.current.db, user.uid);
       await setDoc(rosterRef, { playerIds: ids, activePlayerId: player.id });
       try {
         const { id, ...fields } = player;
@@ -521,7 +541,7 @@ const BasketballTrackerContent = () => {
     showActivePlayer(LEGACY_PLAYER_ID, null);
     if (previewMode || !user || !fb.current.db) return;
     try {
-      const rosterRef = doc(fb.current.db, 'users', user.uid, 'roster');
+      const rosterRef = rosterDocRef(fb.current.db, user.uid);
       await setDoc(rosterRef, { playerIds: ids, activePlayerId: LEGACY_PLAYER_ID });
       await deleteDoc(doc(fb.current.db, 'users', user.uid, 'players', current.id));
     } catch (err) {

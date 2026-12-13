@@ -21,7 +21,7 @@ Each account still has one original player. That player's data is unchanged, so 
 
 A Gameday Pass can add a second and third player (3 total). Only one player is tracked per game.
 
-- `users/{uid}/roster` — `{ playerIds, activePlayerId }`. `playerIds[0]` is always `legacy` (the original player). At most 3 ids. Rules count this document because rules cannot query a collection.
+- `users/{uid}/meta/roster` — `{ playerIds, activePlayerId }`. `playerIds[0]` is always `legacy` (the original player). At most 3 ids. Rules count this document because rules cannot query a collection. It sits under `meta` so the path is a valid Firestore document.
 - `users/{uid}/players/{playerId}` — extra players only (`playerId` like `p_<digits>`). Fields: `name`, `seasons`, `activeSeasonId`. Their games stay in `users/{uid}/games` with `playerId` set, so the original collection and `/?uid=<uid>` links do not move.
 
 Gameday Pass state stays at `users/{uid}/billing/gameday` (owner read, Stripe webhook write). The same pass gates Quick Tap and adding a player past the first. Owner uid `1no0iWdpUkSCA39mQus19MdRhim2` is complimentary in both `src/lib/billing.js` and `firestore.rules`.
@@ -41,6 +41,7 @@ npm install
 npm run dev       # start the dev server
 npm run lint      # ESLint
 npm run build     # production build to dist/
+npm run test:rules  # Firestore rules against the local emulator (does not touch mystats-388fd)
 npm run preview   # serve the production build locally
 ```
 

@@ -4,7 +4,7 @@
 // and their seasons stay on users/{uid}/games/_SEASONS_. Games with no playerId
 // belong to that player (id "legacy"), so existing accounts keep working with
 // no migration. Additional players live at users/{uid}/players/{playerId} and
-// are claimed on users/{uid}/roster, which is what the security rules count.
+// are claimed on users/{uid}/meta/roster, which is what the security rules count.
 
 export const LEGACY_PLAYER_ID = 'legacy';
 export const MAX_PLAYERS = 3;

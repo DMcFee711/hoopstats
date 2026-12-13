@@ -9,9 +9,11 @@ rules_version = '2';
 //                                  remain that player's name and seasons.
 //   users/{uid}/players/{playerId} extra players only (id p_<digits>). Each
 //                                  doc holds name, seasons, activeSeasonId.
-//   users/{uid}/roster             slot list, max 3, slot 0 is always "legacy".
+//   users/{uid}/meta/roster        slot list, max 3, slot 0 is always "legacy".
 //                                  This is the document rules count, because
-//                                  rules cannot query a collection.
+//                                  rules cannot query a collection. The extra
+//                                  "meta" collection makes the path a valid
+//                                  document (even number of segments).
 //   users/{uid}/billing/gameday    unchanged. Owner read, Admin SDK write.
 //
 // Entitlement: claiming a roster slot beyond the original player requires a
@@ -35,7 +37,7 @@ service cloud.firestore {
     }
 
     function rosterPath(userId) {
-      return /databases/$(database)/documents/users/$(userId)/roster;
+      return /databases/$(database)/documents/users/$(userId)/meta/roster;
     }
 
     // Mirrors hasActiveGamedayPass(): complimentary owner, or billing status
@@ -166,7 +168,7 @@ service cloud.firestore {
 
     // Slot counter. Public read is the list of ids (names live on player docs
     // and _CONFIG_). Clients cannot delete it and reset the cap.
-    match /users/{userId}/roster {
+    match /users/{userId}/meta/roster {
       allow read: if true;
 
       allow create, update: if isOwner(userId)
