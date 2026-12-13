@@ -6,12 +6,12 @@ const TALLY_COUNT = 15;
 const FOUL_MARKS = [1, 2, 3, 4, 5, 6];
 
 /**
- * Blank two-game sheet for pen-and-paper tracking.
+ * Blank three-game sheet for pen-and-paper tracking.
  * Sized to print on one US Letter page inside standard (about 0.5–0.75in) margins.
  * autoprint is on for the popup; verification can pass false and render the same markup.
  */
 export function buildGameSheetHtml({ autoprint = true } = {}) {
-  const cards = [0, 1].map(() => renderCard()).join('');
+  const cards = [0, 1, 2].map(() => renderCard()).join('');
   const printScript = autoprint
     ? '<script>window.onload=function(){window.print();}</script>'
     : '';
@@ -23,8 +23,8 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HoopStats Game Sheet</title>
   <style>
-    /* One US Letter page. The sheet is about 7.5in tall, so it still fits when
-       the print dialog uses roughly 0.5in to 1in margins. */
+    /* One US Letter page with three logs. The sheet is about 8.6in tall, so it
+       still fits when the print dialog uses roughly 0.5in to 0.75in margins. */
     @page {
       size: letter portrait;
       margin: 0.5in;
@@ -51,21 +51,21 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
     .sheet {
       display: flex;
       flex-direction: column;
-      gap: 0.13in;
+      gap: 0.08in;
       width: 100%;
     }
 
     .card {
       border: 2px solid #000;
-      padding: 0.09in 0.11in 0.08in;
+      padding: 0.06in 0.10in 0.05in;
       page-break-inside: avoid;
       break-inside: avoid;
     }
 
     .head-wrap {
       border-bottom: 2px solid #000;
-      padding-bottom: 0.05in;
-      margin-bottom: 0.07in;
+      padding-bottom: 0.03in;
+      margin-bottom: 0.045in;
     }
 
     table { border-collapse: collapse; }
@@ -109,7 +109,7 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
     .shots {
       width: 100%;
       table-layout: fixed;
-      margin-bottom: 0.08in;
+      margin-bottom: 0.05in;
     }
 
     .col-shot { width: 0.98in; }
@@ -120,7 +120,7 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
       letter-spacing: 0.03em;
       text-transform: uppercase;
       text-align: center;
-      padding: 0 0.04in 0.04in;
+      padding: 0 0.04in 0.025in;
       border-bottom: 1px solid #d1d5db;
       color: #111;
     }
@@ -129,7 +129,7 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
 
     .shots > tbody > tr > th,
     .shots > tbody > tr > td {
-      height: 0.30in;
+      height: 0.26in;
       vertical-align: middle;
       border-bottom: 1px dotted #d4d4d8;
       padding: 0;
@@ -178,8 +178,8 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
     .stats {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 0.06in;
-      margin-bottom: 0.08in;
+      gap: 0.05in;
+      margin-bottom: 0.05in;
     }
 
     .stat, .fouls, .notes {
@@ -187,7 +187,7 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
       min-width: 0;
     }
 
-    .stat { height: 1.12in; }
+    .stat { height: 0.64in; }
 
     .stat-label, .box-label {
       font-size: 7pt;
@@ -204,16 +204,16 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
     .bottom {
       display: grid;
       grid-template-columns: minmax(0, 1.35in) minmax(0, 1fr);
-      gap: 0.08in;
+      gap: 0.06in;
     }
 
-    .fouls, .notes { height: 0.62in; }
+    .fouls, .notes { height: 0.58in; }
 
     .pips {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 0.03in;
-      padding: 0.05in 0.05in 0;
+      padding: 0.04in 0.05in 0;
     }
 
     .pip {
