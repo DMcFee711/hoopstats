@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "firebase": "^12.7.0",
-    "firebase-admin": "^14.6.0",
+    "firebase-admin": "^13.10.0",
     "lucide-react": "^0.562.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
@@ -30,8 +30,5 @@
     "postcss": "^8.5.35",
     "tailwindcss": "^3.4.19",
     "vite": "^7.2.7"
-  },
-  "engines": {
-    "node": ">=22"
   }
 }
