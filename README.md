@@ -2,7 +2,7 @@
 
 HoopStats is a mobile-first basketball stat tracker. Log games with **Quick Tap** (live, one tap per stat) or **Manual Entry**, organize them into seasons, see averages and shooting splits, import/export CSV, print a blank paper stat sheet, and share a read-only link with family and coaches.
 
-Live: https://hoopstats-27xz.vercel.app/
+Live: https://gethoopstats.app/
 
 ## Tech stack
 
