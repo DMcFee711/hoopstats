@@ -16,7 +16,7 @@ import {
 import {
   Plus, Trash2, Activity, Download, Upload,
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check,
-  Video, LogOut, Layout, Pencil, Share2, Link as LinkIcon, Printer, Zap
+  Video, LogOut, Layout, Share2, Link as LinkIcon, Printer, Zap
 } from 'lucide-react';
 
 import { getFirebase } from './lib/firebase';
@@ -36,14 +36,15 @@ import {
   createExtraPlayer,
   gameBelongsToPlayer,
   isRulesNotDeployed,
+  promptRename,
+  confirmRemoveFromList,
   rosterPlayerIds,
 } from './lib/players';
 import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
 import { getLegalPath } from './lib/legalPath';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
-import PlayerSwitcher from './components/PlayerSwitcher';
-import AddPlayerModal from './components/AddPlayerModal';
+import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
 
 const BasketballTrackerContent = () => {
   const [previewMode] = useState(() => readRosterPreview());
@@ -63,6 +64,7 @@ const BasketballTrackerContent = () => {
   const [activeSeasonId, setActiveSeasonId] = useState(() => previewBoot?.legacyActiveSeasonId ?? 'default');
   const [isSeasonModalOpen, setIsSeasonModalOpen] = useState(false);
   const [newSeasonName, setNewSeasonName] = useState('');
+  const [newPlayerName, setNewPlayerName] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [gameToDelete, setGameToDelete] = useState(null);
@@ -421,7 +423,8 @@ const BasketballTrackerContent = () => {
     setIsAddPlayerOpen(true);
   };
 
-  const handleCreatePlayer = async (name) => {
+  const handleCreatePlayer = async () => {
+    if (!newPlayerName.trim() || isReadOnly) return;
     const decision = canAddAnotherPlayer(1 + extraPlayers.length, hasGamedayAccess);
     if (!decision.ok) {
       setIsAddPlayerOpen(false);
@@ -432,8 +435,9 @@ const BasketballTrackerContent = () => {
       }
       return;
     }
-    const player = createExtraPlayer(name, extraPlayers.length + 1);
+    const player = createExtraPlayer(newPlayerName, extraPlayers.length + 1);
     setIsAddPlayerOpen(false);
+    setNewPlayerName('');
     const adopt = (nextRoster) => {
       setExtraPlayers((prev) => (prev.some((p) => p.id === player.id) ? prev : [...prev, player]));
       if (nextRoster) setRoster(nextRoster);
@@ -481,12 +485,59 @@ const BasketballTrackerContent = () => {
     await persistSeasons(newSeasonList, newId);
   };
 
+  const handleRenamePlayer = async () => {
+    if (isReadOnly) return;
+    const next = promptRename('Rename Player:', activePlayerName);
+    if (!next) return;
+    const trimmed = next.trim().slice(0, 40) || 'Player';
+    if (activePlayerIdRef.current === LEGACY_PLAYER_ID) {
+      setPlayerName(trimmed);
+      const ref = getUserRef('_CONFIG_');
+      if (ref) await setDoc(ref, { playerName: trimmed, _hidden: true }, { merge: true });
+      return;
+    }
+    const pid = activePlayerIdRef.current;
+    setExtraPlayers((prev) => prev.map((p) => (p.id === pid ? { ...p, name: trimmed } : p)));
+    if (previewMode || !user || !fb.current.db) return;
+    try {
+      await setDoc(doc(fb.current.db, 'users', user.uid, 'players', pid), { name: trimmed }, { merge: true });
+    } catch (err) {
+      console.error('Name save failed', err);
+      showToast(isRulesNotDeployed(err)
+        ? 'Could not rename this player yet. Your original player was not changed.'
+        : 'Could not save that name. Check your connection and try again.');
+    }
+  };
+
+  const handleDeletePlayer = async () => {
+    if (isReadOnly || activePlayerIdRef.current === LEGACY_PLAYER_ID) return;
+    const current = extraPlayers.find((p) => p.id === activePlayerIdRef.current);
+    if (!current) return;
+    if (!confirmRemoveFromList('player', current.name || 'Player')) return;
+    const remaining = extraPlayers.filter((p) => p.id !== current.id);
+    const ids = rosterPlayerIds(remaining.map((p) => p.id));
+    setExtraPlayers(remaining);
+    setRoster({ playerIds: ids, activePlayerId: LEGACY_PLAYER_ID });
+    showActivePlayer(LEGACY_PLAYER_ID, null);
+    if (previewMode || !user || !fb.current.db) return;
+    try {
+      const rosterRef = doc(fb.current.db, 'users', user.uid, 'roster');
+      await setDoc(rosterRef, { playerIds: ids, activePlayerId: LEGACY_PLAYER_ID });
+      await deleteDoc(doc(fb.current.db, 'users', user.uid, 'players', current.id));
+    } catch (err) {
+      console.error('Delete player failed', err);
+      showToast(isRulesNotDeployed(err)
+        ? 'Could not remove that player yet. Your original player was not changed.'
+        : 'Could not remove that player. Check your connection and try again.');
+    }
+  };
+
   const handleRenameSeason = async () => {
     if (activeSeasonId === 'all_time' || isReadOnly) return;
     const currentSeason = seasons.find((s) => s.id === activeSeasonId);
     if (!currentSeason) return;
-    const newName = prompt('Rename Season:', currentSeason.name);
-    if (!newName || newName.trim() === '' || newName === currentSeason.name) return;
+    const newName = promptRename('Rename Season:', currentSeason.name);
+    if (!newName) return;
     const updatedSeasons = seasons.map((s) => (s.id === activeSeasonId ? { ...s, name: newName } : s));
     setSeasons(updatedSeasons);
     await persistSeasons(updatedSeasons, activeSeasonId);
@@ -496,7 +547,7 @@ const BasketballTrackerContent = () => {
     if (activeSeasonId === 'all_time' || isReadOnly) return;
     const seasonToDelete = seasons.find((s) => s.id === activeSeasonId);
     if (!seasonToDelete) return;
-    if (!window.confirm(`Are you sure you want to delete "${seasonToDelete.name}"?\n\nThis will remove the season from your list. Games will be hidden.`)) return;
+    if (!confirmRemoveFromList('season', seasonToDelete.name)) return;
     const newSeasonList = seasons.filter((s) => s.id !== activeSeasonId);
     if (newSeasonList.length === 0) newSeasonList.push({ id: 'default', name: 'Default Season' });
     setSeasons(newSeasonList);
@@ -860,7 +911,7 @@ const BasketballTrackerContent = () => {
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between xl:gap-4">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2 w-full xl:w-auto">
             <div className="flex items-end justify-between gap-3 w-full sm:w-auto">
               <div className="min-w-0">
@@ -882,35 +933,45 @@ const BasketballTrackerContent = () => {
                 </button>
               )}
             </div>
-            <PlayerSwitcher
-              players={rosterPlayers}
-              activePlayerId={activePlayerId}
-              readOnly={isReadOnly}
-              onSelect={selectPlayer}
-              onAdd={requestAddPlayer}
-            />
           </div>
 
           <div className="flex flex-wrap items-end gap-2 w-full xl:w-auto">
-            <div className="min-w-0">
-              <label htmlFor="season-select" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Seasons</label>
-              <div className="flex items-center bg-slate-100 rounded-xl p-1 gap-0.5">
-                <select id="season-select" value={activeSeasonId} onChange={handleSeasonChange} className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1.5 max-w-[9.5rem] sm:max-w-[11rem]">
-                  <option value="all_time" className="font-bold">Career Stats (All)</option>
-                  {seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-                {!isReadOnly && (
-                  <>
-                    <button type="button" onClick={() => setIsSeasonModalOpen(true)} className="p-1.5 hover:bg-white rounded-lg shadow-sm text-slate-500" title="New Season" aria-label="New Season"><Plus size={14} /></button>
-                    {activeSeasonId !== 'all_time' && (
-                      <>
-                        <button type="button" onClick={handleRenameSeason} className="p-1.5 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded-lg" title="Rename" aria-label="Rename season"><Pencil size={14} /></button>
-                        <button type="button" onClick={handleDeleteSeason} className="p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg" title="Delete" aria-label="Delete season"><Trash2 size={14} /></button>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
+            <div className="flex w-full items-end gap-1 sm:w-auto sm:gap-2">
+              <LabeledSelect
+                id="player-switcher"
+                label="Players"
+                value={activePlayerId}
+                onChange={(e) => selectPlayer(e.target.value)}
+                options={rosterPlayers.map((player) => ({ value: player.id, label: player.name }))}
+                readOnly={isReadOnly}
+                onAdd={requestAddPlayer}
+                addLabel="Add player"
+                onRename={handleRenamePlayer}
+                renameLabel="Rename player"
+                showRename
+                onDelete={handleDeletePlayer}
+                deleteLabel="Delete player"
+                showDelete={activePlayerId !== LEGACY_PLAYER_ID}
+              />
+              <LabeledSelect
+                id="season-select"
+                label="Seasons"
+                value={activeSeasonId}
+                onChange={handleSeasonChange}
+                options={[
+                  { value: 'all_time', label: 'Career Stats (All)', bold: true },
+                  ...seasons.map((season) => ({ value: season.id, label: season.name })),
+                ]}
+                readOnly={isReadOnly}
+                onAdd={() => setIsSeasonModalOpen(true)}
+                addLabel="New Season"
+                onRename={handleRenameSeason}
+                renameLabel="Rename season"
+                showRename={activeSeasonId !== 'all_time'}
+                onDelete={handleDeleteSeason}
+                deleteLabel="Delete season"
+                showDelete={activeSeasonId !== 'all_time'}
+              />
             </div>
 
             {!isReadOnly && (
@@ -1064,16 +1125,14 @@ const BasketballTrackerContent = () => {
       </main>
 
       {isSeasonModalOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-          <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
-            <h3 className="font-bold text-lg mb-4">Create New Season</h3>
-            <input autoFocus type="text" placeholder="e.g. Summer League 2024" className="w-full border rounded-xl p-3 mb-4" value={newSeasonName} onChange={(e) => setNewSeasonName(e.target.value)} />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setIsSeasonModalOpen(false)} className="px-4 py-2.5 text-gray-600">Cancel</button>
-              <button onClick={handleCreateSeason} className="px-5 py-2.5 bg-orange-600 text-white rounded-xl font-bold">Create</button>
-            </div>
-          </div>
-        </div>
+        <CreateNameModal
+          title="Create New Season"
+          placeholder="e.g. Summer League 2024"
+          value={newSeasonName}
+          onChange={(e) => setNewSeasonName(e.target.value)}
+          onClose={() => setIsSeasonModalOpen(false)}
+          onSubmit={handleCreateSeason}
+        />
       )}
 
       {gameToDelete && (
@@ -1090,10 +1149,14 @@ const BasketballTrackerContent = () => {
       )}
 
       {isAddPlayerOpen && !isReadOnly && (
-        <AddPlayerModal
-          existingNames={rosterPlayers.map((p) => p.name)}
+        <CreateNameModal
+          title="Add a player"
+          placeholder="e.g. Sam Lee"
+          value={newPlayerName}
+          onChange={(e) => setNewPlayerName(e.target.value)}
           onClose={() => setIsAddPlayerOpen(false)}
-          onCreate={handleCreatePlayer}
+          onSubmit={handleCreatePlayer}
+          note={ONE_PLAYER_PER_GAME}
         />
       )}
 

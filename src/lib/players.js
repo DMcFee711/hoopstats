@@ -47,3 +47,15 @@ export function createExtraPlayer(name, order, now = Date.now()) {
 export function isRulesNotDeployed(error) {
   return error?.code === 'permission-denied';
 }
+
+/** Browser prompt, with the same empty and unchanged checks Seasons uses. */
+export function promptRename(title, currentName) {
+  const next = window.prompt(title, currentName);
+  if (!next || next.trim() === '' || next === currentName) return null;
+  return next;
+}
+
+/** Browser confirm, with the same wording Seasons uses for a hidden-games delete. */
+export function confirmRemoveFromList(kind, name) {
+  return window.confirm(`Are you sure you want to delete "${name}"?\n\nThis will remove the ${kind} from your list. Games will be hidden.`);
+}
