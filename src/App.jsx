@@ -31,7 +31,7 @@ import AddEditGame from './components/AddEditGame';
 import Toast from './components/Toast';
 import GamedayPassModal from './components/GamedayPassModal';
 import LegalPages from './components/LegalPages';
-import { hasActiveGamedayPass, openBillingPortal, OWNER_UIDS } from './lib/billing';
+import { hasActiveGamedayPass, openBillingPortal } from './lib/billing';
 import {
   LEGACY_PLAYER_ID,
   ONE_PLAYER_PER_GAME,
@@ -53,6 +53,18 @@ import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
 import BrandBanner from './components/BrandBanner';
 import GameSheetView from './components/GameSheetView';
 import ShareLinkDialog from './components/ShareLinkDialog';
+
+const FORM_FIELDS = Object.keys(INITIAL_FORM_STATE);
+
+/** Stable comparison of the add/edit form, ignoring ids the editor does not show. */
+function formSnapshot(data) {
+  const snap = {};
+  for (const key of FORM_FIELDS) {
+    const value = data?.[key];
+    snap[key] = typeof INITIAL_FORM_STATE[key] === 'number' ? (Number(value) || 0) : (value ?? '');
+  }
+  return JSON.stringify(snap);
+}
 
 function StatCard({ label, value, accent }) {
   return (
@@ -116,15 +128,18 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
   const [toast, setToast] = useState(null);
   const [billingDoc, setBillingDoc] = useState(() => previewBoot?.billingDoc ?? null);
+  const [dbReady, setDbReady] = useState(false);
   const [isPassModalOpen, setIsPassModalOpen] = useState(false);
   const [passIntent, setPassIntent] = useState('quicktap');
   const [isAddPlayerOpen, setIsAddPlayerOpen] = useState(false);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [discardGameOpen, setDiscardGameOpen] = useState(false);
   const [shareState, setShareState] = useState(null);
   const [portalLoading, setPortalLoading] = useState(false);
   const [videoUrlError, setVideoUrlError] = useState('');
 
   const fb = useRef({ auth: null, db: null });
+  const formBaselineRef = useRef(formSnapshot(INITIAL_FORM_STATE));
   const fileInputRef = useRef(null);
   const toastTimer = useRef(null);
   const activePlayerIdRef = useRef(LEGACY_PLAYER_ID);
@@ -155,6 +170,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       try {
         const { auth, db } = getFirebase();
         fb.current = { auth, db };
+        setDbReady(true);
 
         const queryParams = new URLSearchParams(window.location.search);
         const uidFromUrl = queryParams.get('uid');
@@ -293,9 +309,16 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }, [user, sharedUid, previewMode]);
 
   // Gameday Pass status (written only by the Stripe webhook; read-only for clients).
+  // Re-subscribe when auth or Firebase init settles. dbReady covers the case
+  // where the signed-in user is known before the Firestore handle exists, so
+  // the header cannot stay on the upgrade button after sign-in.
   useEffect(() => {
     if (previewMode) return undefined;
-    if (!user || !fb.current.db) return undefined;
+    if (!user) {
+      setBillingDoc(null);
+      return undefined;
+    }
+    if (!dbReady || !fb.current.db) return undefined;
     let unsubscribe = () => {};
     try {
     const ref = doc(fb.current.db, 'users', user.uid, 'billing', 'gameday');
@@ -313,7 +336,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       setBillingDoc(null);
     }
     return () => unsubscribe();
-  }, [user, previewMode]);
+  }, [user, previewMode, dbReady]);
 
   // Restore the owner's last selected extra player once that player's doc has loaded.
   // Share links stay on the original player so existing ?uid= links keep the same stats.
@@ -718,9 +741,12 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   };
 
   const openNewGame = () => {
+    const next = { ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] };
     setEditingGame(null);
-    setFormData({ ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] });
+    setFormData(next);
+    formBaselineRef.current = formSnapshot(next);
     setHistoryStack([]);
+    setDiscardGameOpen(false);
     setEntryMode(hasGamedayAccess ? 'live' : 'manual');
     setVideoUrlError('');
     if (hasGamedayAccess) {
@@ -822,9 +848,26 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     if (!d.fg2miss) d.fg2miss = Math.max(0, (d.fg2a || 0) - (d.fg2m || 0));
     if (!d.fg3miss) d.fg3miss = Math.max(0, (d.fg3a || 0) - (d.fg3m || 0));
     setFormData(d);
+    formBaselineRef.current = formSnapshot(d);
     setHistoryStack([]);
+    setDiscardGameOpen(false);
     setEntryMode('manual');
     setIsModalOpen(true);
+  };
+
+  const leaveGameEditor = () => {
+    setDiscardGameOpen(false);
+    setIsModalOpen(false);
+    setHistoryStack([]);
+  };
+
+  const requestLeaveGame = () => {
+    const dirty = formSnapshot(formData) !== formBaselineRef.current || historyStack.length > 0;
+    if (!dirty) {
+      leaveGameEditor();
+      return;
+    }
+    setDiscardGameOpen(true);
   };
 
   const handleFileUpload = async (event) => {
@@ -989,7 +1032,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         formData={formData}
         entryMode={entryMode}
         historyStack={historyStack}
-        onBack={() => setIsModalOpen(false)}
+        onBack={requestLeaveGame}
         onSave={saveGame}
         onInput={handleInput}
         onSetEntryMode={setEntryMode}
@@ -999,6 +1042,18 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         user={user}
         trackedPlayerName={activePlayerName}
       />
+      {discardGameOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="discard-game-title">
+          <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
+            <h3 id="discard-game-title" className="font-bold text-lg">Discard this game?</h3>
+            <p className="text-gray-600 my-4 text-sm">Your unsaved stats will be lost.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDiscardGameOpen(false)} className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl">Cancel</button>
+              <button type="button" onClick={leaveGameEditor} className="px-5 py-2.5 bg-red-600 text-white rounded-xl font-bold">Discard</button>
+            </div>
+          </div>
+        </div>
+      )}
       </>
     );
   }
@@ -1117,12 +1172,16 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                 <button type="button" onClick={exportCSV} className="hidden sm:flex items-center gap-1.5 px-2 py-2 bg-slate-100 rounded-lg text-sm font-bold whitespace-nowrap"><Download size={16} /> Export</button>
                 <button type="button" onClick={openNewGame} className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 whitespace-nowrap"><Plus size={16} /> Add Game</button>
                 <div className="h-6 w-px bg-slate-200 hidden xl:block" />
-                {billingDoc?.stripeCustomerId ? (
-                  <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Manage your Gameday Pass subscription">
-                    {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Manage Pass
-                  </button>
-                ) : (OWNER_UIDS.has(user?.uid) || (previewMode && hasGamedayAccess)) ? (
-                  <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
+                {hasGamedayAccess ? (
+                  billingDoc?.stripeCustomerId ? (
+                    <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Gameday Pass is active. Manage your subscription.">
+                      {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Gameday Pass ✓ Active
+                    </button>
+                  ) : (
+                    <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Gameday Pass is active">
+                      <Zap size={14} /> Gameday Pass ✓ Active
+                    </span>
+                  )
                 ) : (
                   <button type="button" onClick={() => { setPassIntent('quicktap'); setIsPassModalOpen(true); }} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
                 )}
