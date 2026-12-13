@@ -33,7 +33,7 @@ const PASS_POINTS = [
 ];
 
 const STEPS = [
-  ['Log a game', 'Print a game sheet to mark stats courtside, then enter your player\'s points, shots, rebounds, assists and more after the game. It takes less than a minute.'],
+  ['Log a game', 'Print a game sheet to mark stats courtside, then enter them after the game in less than a minute. Or, with the Gameday Pass, tap stats in live during the game with Quick Tap.'],
   ['See how they\'re growing', 'HoopStats works out the averages and shooting percentages for you, for each season and for your player\'s whole career.'],
   ['Share with family and coaches', 'Send a read-only link to grandparents, the other parent or a coach. They can view the stats, and only you can change them.'],
 ];
@@ -54,6 +54,7 @@ const SHOTS = {
     alt: 'Quick Tap live stat entry during a game',
     width: SCREEN_W,
     height: SCREEN_H,
+    caption: 'Quick Tap · Gameday Pass',
   },
   shared: {
     src: '/screenshots/shared-view.webp',
@@ -168,18 +169,26 @@ const LandingPage = ({ onStart }) => {
         <section id="how-it-works" className="scroll-mt-20 mx-auto max-w-5xl px-4 py-10 sm:py-14">
           <h2 className="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">How it works</h2>
           <ol className="mt-6 grid gap-4 sm:grid-cols-3">
-            {STEPS.map(([title, body], index) => (
-              <li key={title} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-full bg-orange-600 text-sm font-black text-white">
-                  {index + 1}
-                </div>
-                <h3 className="text-lg font-bold text-slate-900">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">{body}</p>
-                <div className="mt-5 flex flex-1 items-end justify-center">
-                  <PhoneFrame {...STEP_SHOTS[index]} compact />
-                </div>
-              </li>
-            ))}
+            {STEPS.map(([title, body], index) => {
+              const { caption, ...shot } = STEP_SHOTS[index];
+              return (
+                <li key={title} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-full bg-orange-600 text-sm font-black text-white">
+                    {index + 1}
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900">{title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{body}</p>
+                  <div className="mt-5 flex flex-1 flex-col items-center justify-end">
+                    <PhoneFrame {...shot} compact />
+                    {caption ? (
+                      <p className="mt-3 max-w-full rounded-full bg-orange-50 px-2.5 py-1 text-center text-xs font-semibold leading-4 text-orange-800 ring-1 ring-inset ring-orange-200">
+                        {caption}
+                      </p>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         </section>
 
