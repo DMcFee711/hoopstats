@@ -1,5 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 // Firebase web config is public by design (access is enforced by
@@ -24,7 +30,24 @@ let db = null;
 export function getFirebase() {
   if (!app) {
     app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
+    try {
+      // Same persistence order as getAuth(), without the popup/redirect
+      // resolver. getAuth() installs that resolver immediately, and on phones
+      // Auth waits for it to load https://apis.google.com/js/api.js before
+      // onAuthStateChanged can fire. That script has no timeout, so a slow or
+      // blocked request left signed-out visitors on the loading spinner.
+      // Google sign-in passes the resolver only when the user actually taps it.
+      auth = initializeAuth(app, {
+        persistence: [
+          indexedDBLocalPersistence,
+          browserLocalPersistence,
+          browserSessionPersistence,
+        ],
+      });
+    } catch {
+      // initializeAuth throws if this app already has an Auth instance (dev reload).
+      auth = getAuth(app);
+    }
     db = getFirestore(app);
   }
   return { app, auth, db };

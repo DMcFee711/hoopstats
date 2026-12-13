@@ -1,7 +1,7 @@
 {
   "name": "HoopStats",
   "short_name": "HoopStats",
-  "description": "Track basketball game stats, shooting splits, and season averages.",
+  "description": "Track your kid's basketball stats free in any browser. Log games, see season and career averages, and share a read-only link with family and coaches.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -14,6 +14,24 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

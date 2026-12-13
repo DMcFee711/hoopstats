@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   signInWithPopup,
   GoogleAuthProvider,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  browserPopupRedirectResolver,
 } from 'firebase/auth';
 import {
   collection,
@@ -23,6 +24,7 @@ import { getFirebase } from './lib/firebase';
 import { recalculateDerived, computeSeasonStats, INITIAL_FORM_STATE } from './lib/stats';
 import { printGameSheet } from './lib/printSheet';
 import LoginScreen from './components/LoginScreen';
+import LandingPage from './components/LandingPage';
 import ErrorBoundary from './components/ErrorBoundary';
 import AddEditGame from './components/AddEditGame';
 import Toast from './components/Toast';
@@ -43,23 +45,40 @@ import {
 import { rosterDocRef } from './lib/firestorePaths';
 import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
 import { getLegalPath } from './lib/legalPath';
+import { applySeo, SIGNED_IN_HINT_KEY } from './lib/seo';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
 import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
 
-const BasketballTrackerContent = () => {
+function readSharedUid() {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('uid');
+}
+
+function rememberSignedIn(user) {
+  try {
+    if (user) localStorage.setItem(SIGNED_IN_HINT_KEY, '1');
+    else localStorage.removeItem(SIGNED_IN_HINT_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+const BasketballTrackerContent = ({ authHint = false }) => {
   const [previewMode] = useState(() => readRosterPreview());
   const [previewBoot] = useState(() => (previewMode ? previewRosterState(previewMode.pass) : null));
+  const [initialSharedUid] = useState(readSharedUid);
 
   const [user, setUser] = useState(() => (previewMode ? previewUser() : null));
-  const [authLoading, setAuthLoading] = useState(!previewMode);
+  const [authLoading, setAuthLoading] = useState(() => !previewMode && !initialSharedUid);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
 
-  const [sharedUid, setSharedUid] = useState(null);
-  const [isReadOnly, setIsReadOnly] = useState(false);
+  const [sharedUid, setSharedUid] = useState(initialSharedUid);
+  const [isReadOnly, setIsReadOnly] = useState(Boolean(initialSharedUid));
 
   const [allGames, setAllGames] = useState(() => previewBoot?.games ?? []);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(Boolean(initialSharedUid));
 
   const [seasons, setSeasons] = useState(() => previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }]);
   const [activeSeasonId, setActiveSeasonId] = useState(() => previewBoot?.legacyActiveSeasonId ?? 'default');
@@ -108,6 +127,13 @@ const BasketballTrackerContent = () => {
 
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
+  // The prerendered landing page stays in #root until React commits. hs-gate
+  // hides it for share links and returning signed-in users. Drop the gate on
+  // the first commit, once this render is the view they should actually see.
+  useLayoutEffect(() => {
+    document.documentElement.classList.remove('hs-gate');
+  }, []);
+
   useEffect(() => {
     if (previewMode) return undefined;
     const init = async () => {
@@ -126,6 +152,7 @@ const BasketballTrackerContent = () => {
           onAuthStateChanged(auth, (u) => {
             setUser(u);
             setAuthLoading(false);
+            rememberSignedIn(u);
           });
         }
       } catch (e) {
@@ -135,6 +162,14 @@ const BasketballTrackerContent = () => {
     };
     init();
   }, [previewMode]);
+
+  // Safety net if auth initialization never settles. Signed-out visitors
+  // already see the landing page; this only unblocks a hinted session.
+  useEffect(() => {
+    if (!authLoading) return undefined;
+    const timer = setTimeout(() => setAuthLoading(false), 12000);
+    return () => clearTimeout(timer);
+  }, [authLoading]);
 
   useEffect(() => {
     if (previewMode) return undefined;
@@ -311,11 +346,17 @@ const BasketballTrackerContent = () => {
   };
 
   const handleLogin = async () => {
-    if (!fb.current.auth) return;
+    if (!fb.current.auth) {
+      try {
+        fb.current = getFirebase();
+      } catch {
+        return;
+      }
+    }
     setLoginLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(fb.current.auth, provider);
+      await signInWithPopup(fb.current.auth, provider, browserPopupRedirectResolver);
     } catch (error) {
       console.error('Login Failed', error);
       if (error?.code === 'auth/unauthorized-domain') {
@@ -334,6 +375,7 @@ const BasketballTrackerContent = () => {
     }
     if (!fb.current.auth) return;
     try {
+      rememberSignedIn(null);
       await signOut(fb.current.auth);
       window.location.href = window.location.origin;
     } catch (error) {
@@ -859,19 +901,26 @@ const BasketballTrackerContent = () => {
     setIsEditingName(true);
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-slate-400" />
-      </div>
-    );
-  }
-
-  if (!user && !isReadOnly) {
+  if (!user && !isReadOnly && !previewMode) {
+    if (authLoading && authHint) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50">
+          <Loader2 className="animate-spin text-slate-400" />
+        </div>
+      );
+    }
+    if (showLogin) {
+      return (
+        <>
+          <Toast toast={toast} onDismiss={() => setToast(null)} />
+          <LoginScreen onLogin={handleLogin} loading={loginLoading} onBack={() => setShowLogin(false)} />
+        </>
+      );
+    }
     return (
       <>
         <Toast toast={toast} onDismiss={() => setToast(null)} />
-        <LoginScreen onLogin={handleLogin} loading={loginLoading} />
+        <LandingPage onStart={() => setShowLogin(true)} />
       </>
     );
   }
@@ -1191,11 +1240,18 @@ const BasketballTrackerContent = () => {
   );
 };
 
-const App = () => {
+const App = ({ authHint = false }) => {
   const legalPath = getLegalPath(window.location.pathname);
+
+  useEffect(() => {
+    const path = legalPath || '/';
+    const params = new URLSearchParams(window.location.search);
+    applySeo(path, { noindex: Boolean(params.get('uid')) || Boolean(readRosterPreview()) });
+  }, [legalPath]);
+
   return (
     <ErrorBoundary>
-      {legalPath ? <LegalPages path={legalPath} /> : <BasketballTrackerContent />}
+      {legalPath ? <LegalPages path={legalPath} /> : <BasketballTrackerContent authHint={authHint} />}
     </ErrorBoundary>
   );
 };

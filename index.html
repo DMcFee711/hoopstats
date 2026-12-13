@@ -3,29 +3,118 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>HoopStats – Basketball Stat Tracker</title>
+    <meta name="hs:seo" content="start" />
+    <title>HoopStats – Free Basketball Stat Tracker for Parents</title>
     <link rel="canonical" href="https://gethoopstats.app/" />
-    <meta name="description" content="HoopStats: track your basketball game stats, shooting splits, and season averages, then share a read-only link with family and coaches." />
+    <meta name="description" content="Track your kid's basketball stats free in any browser. Log games, see season and career averages, and share a read-only link with family and coaches." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HoopStats" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="HoopStats – Free Basketball Stat Tracker for Parents" />
+    <meta property="og:description" content="Track your kid's basketball stats free in any browser. Log games, see season and career averages, and share a read-only link with family and coaches." />
+    <meta property="og:url" content="https://gethoopstats.app/" />
+    <meta property="og:image" content="https://gethoopstats.app/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="HoopStats – basketball stat tracker for parents" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HoopStats – Free Basketball Stat Tracker for Parents" />
+    <meta name="twitter:description" content="Track your kid's basketball stats free in any browser. Log games, see season and career averages, and share a read-only link with family and coaches." />
+    <meta name="twitter:image" content="https://gethoopstats.app/og-image.jpg" />
+    <meta name="twitter:image:alt" content="HoopStats – basketball stat tracker for parents" />
+    <meta name="twitter:image:width" content="1200" />
+    <meta name="twitter:image:height" content="630" />
+    <meta name="hs:seo" content="end" />
     <meta name="theme-color" content="#ea580c" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" href="/icon-192.png" sizes="192x192" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="HoopStats" />
+    <script>
+      (function () {
+        var params;
+        try { params = new URLSearchParams(location.search); }
+        catch (e) { params = { get: function () { return null; } }; }
+        var path = (location.pathname || '/').replace(/\/+$/, '') || '/';
+        var uid = params.get('uid');
+        var host = location.hostname || '';
+        var previewHost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.slice(-11) === '.vercel.app';
+        var preview = params.get('preview') === 'roster' && previewHost;
+        if (uid || preview) {
+          document.documentElement.classList.add('hs-gate');
+          var robots = document.createElement('meta');
+          robots.setAttribute('name', 'robots');
+          robots.setAttribute('content', 'noindex, nofollow');
+          document.head.appendChild(robots);
+        } else if (path === '/') {
+          try {
+            if (localStorage.getItem('hs-signed-in') === '1') {
+              document.documentElement.classList.add('hs-gate');
+            }
+          } catch (e) {}
+        }
 
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="HoopStats" />
-    <meta property="og:title" content="HoopStats – Basketball Stat Tracker" />
-    <meta property="og:description" content="Track game stats, shooting splits, and season averages. Share a read-only link with family and coaches." />
-    <meta property="og:url" content="https://gethoopstats.app/" />
-    <meta property="og:image" content="https://gethoopstats.app/banner.jpg" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="HoopStats – Basketball Stat Tracker" />
-    <meta name="twitter:description" content="Track game stats, shooting splits, and season averages. Share a read-only link with family and coaches." />
-    <meta name="twitter:image" content="https://gethoopstats.app/banner.jpg" />
+        var settled = false;
+        function finish(authed) {
+          if (settled) return;
+          settled = true;
+          var flagged = false;
+          try { flagged = localStorage.getItem('hs-signed-in') === '1'; } catch (e) {}
+          // localStorage is synchronous, so a returning user is gated even when
+          // the IndexedDB read is still in flight. React then shows the app
+          // boot state instead of the landing page.
+          var hint = (!!authed || flagged) && path === '/' && !uid && !preview;
+          if (hint) document.documentElement.classList.add('hs-gate');
+          if (window.__hsBootResolve) window.__hsBootResolve(hint);
+        }
+        window.__hsBoot = new Promise(function (resolve) { window.__hsBootResolve = resolve; });
+        setTimeout(function () { finish(false); }, 800);
+        if (uid || preview || path !== '/') { finish(false); return; }
+        try {
+          var openReq = indexedDB.open('firebaseLocalStorageDb');
+          openReq.onerror = function () { finish(false); };
+          openReq.onsuccess = function () {
+            var db;
+            try {
+              db = openReq.result;
+              if (!db.objectStoreNames.contains('firebaseLocalStorage')) { db.close(); finish(false); return; }
+              var req = db.transaction('firebaseLocalStorage', 'readonly').objectStore('firebaseLocalStorage').getAll();
+              req.onerror = function () { try { db.close(); } catch (err) {} finish(false); };
+              req.onsuccess = function () {
+                var rows = req.result || [];
+                var authed = false;
+                for (var i = 0; i < rows.length; i++) {
+                  var value = rows[i] && rows[i].value;
+                  if (value && value.uid) { authed = true; break; }
+                }
+                try { db.close(); } catch (err) {}
+                finish(authed);
+              };
+            } catch (err) {
+              try { if (db) db.close(); } catch (e2) {}
+              finish(false);
+            }
+          };
+        } catch (err) { finish(false); }
+      })();
+    </script>
+    <style>
+      #boot-screen { display: none; min-height: 100vh; min-height: 100dvh; align-items: center; justify-content: center; background: #f8fafc; }
+      html.hs-gate #root { display: none !important; }
+      html.hs-gate #boot-screen { display: flex !important; }
+      .boot-spin { width: 28px; height: 28px; border: 3px solid #e2e8f0; border-top-color: #94a3b8; border-radius: 999px; animation: hs-spin 0.8s linear infinite; }
+      @keyframes hs-spin { to { transform: rotate(360deg); } }
+    </style>
   </head>
   <body>
+    <div id="boot-screen" hidden>
+      <div class="boot-spin" role="status" aria-label="Loading HoopStats"></div>
+    </div>
     <noscript>HoopStats needs JavaScript enabled to run.</noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
