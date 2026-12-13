@@ -565,23 +565,16 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="relative flex w-full justify-center overflow-hidden bg-[#15181b] sm:h-40 sm:bg-[linear-gradient(90deg,#15181b_0%,#15181b_40%,#3c3839_60%,#3c3839_100%)]">
-        <img
-          src="/banner.jpg"
-          alt=""
-          aria-hidden="true"
-          width={1760}
-          height={576}
-          className="pointer-events-none absolute left-1/2 top-0 hidden h-40 w-auto max-w-none -translate-x-1/2 scale-x-150 blur-2xl sm:block"
-        />
+      <picture className="block w-full bg-black">
+        <source media="(min-width: 640px)" srcSet="/banner-wide.jpg" />
         <img
           src="/banner.jpg"
           alt="HoopStats — Track Your Game. Own Your Stats."
           width={1760}
           height={576}
-          className="relative block h-auto w-full sm:h-40 sm:max-h-40 sm:w-auto sm:max-w-none sm:[mask-image:linear-gradient(90deg,transparent,#000_5%,#000_95%,transparent)] sm:[-webkit-mask-image:linear-gradient(90deg,transparent,#000_5%,#000_95%,transparent)]"
+          className="block h-auto w-full sm:h-40 sm:max-h-40 sm:object-cover sm:object-center"
         />
-      </div>
+      </picture>
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between xl:gap-4">
