@@ -29,23 +29,38 @@ import Toast from './components/Toast';
 import GamedayPassModal from './components/GamedayPassModal';
 import LegalPages from './components/LegalPages';
 import { hasActiveGamedayPass, openBillingPortal, OWNER_UIDS } from './lib/billing';
+import {
+  LEGACY_PLAYER_ID,
+  ONE_PLAYER_PER_GAME,
+  canAddAnotherPlayer,
+  createExtraPlayer,
+  gameBelongsToPlayer,
+  isRulesNotDeployed,
+  rosterPlayerIds,
+} from './lib/players';
+import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
 import { getLegalPath } from './lib/legalPath';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
+import PlayerSwitcher from './components/PlayerSwitcher';
+import AddPlayerModal from './components/AddPlayerModal';
 
 const BasketballTrackerContent = () => {
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [previewMode] = useState(() => readRosterPreview());
+  const [previewBoot] = useState(() => (previewMode ? previewRosterState(previewMode.pass) : null));
+
+  const [user, setUser] = useState(() => (previewMode ? previewUser() : null));
+  const [authLoading, setAuthLoading] = useState(!previewMode);
   const [loginLoading, setLoginLoading] = useState(false);
 
   const [sharedUid, setSharedUid] = useState(null);
   const [isReadOnly, setIsReadOnly] = useState(false);
 
-  const [allGames, setAllGames] = useState([]);
+  const [allGames, setAllGames] = useState(() => previewBoot?.games ?? []);
   const [dataLoading, setDataLoading] = useState(false);
 
-  const [seasons, setSeasons] = useState([{ id: 'default', name: '2024 Season' }]);
-  const [activeSeasonId, setActiveSeasonId] = useState('default');
+  const [seasons, setSeasons] = useState(() => previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }]);
+  const [activeSeasonId, setActiveSeasonId] = useState(() => previewBoot?.legacyActiveSeasonId ?? 'default');
   const [isSeasonModalOpen, setIsSeasonModalOpen] = useState(false);
   const [newSeasonName, setNewSeasonName] = useState('');
 
@@ -53,22 +68,34 @@ const BasketballTrackerContent = () => {
   const [gameToDelete, setGameToDelete] = useState(null);
   const [editingGame, setEditingGame] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
-  const [playerName, setPlayerName] = useState('Name');
+  const [playerName, setPlayerName] = useState(() => previewBoot?.legacyName ?? 'Name');
   const [isEditingName, setIsEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [extraPlayers, setExtraPlayers] = useState(() => previewBoot?.extraPlayers ?? []);
+  const [roster, setRoster] = useState(() => previewBoot?.roster ?? null);
+  const [activePlayerId, setActivePlayerId] = useState(LEGACY_PLAYER_ID);
 
   const [formData, setFormData] = useState({ ...INITIAL_FORM_STATE });
   const [entryMode, setEntryMode] = useState('manual');
   const [historyStack, setHistoryStack] = useState([]);
 
   const [toast, setToast] = useState(null);
-  const [billingDoc, setBillingDoc] = useState(null);
+  const [billingDoc, setBillingDoc] = useState(() => previewBoot?.billingDoc ?? null);
   const [isPassModalOpen, setIsPassModalOpen] = useState(false);
+  const [passIntent, setPassIntent] = useState('quicktap');
+  const [isAddPlayerOpen, setIsAddPlayerOpen] = useState(false);
   const [portalLoading, setPortalLoading] = useState(false);
   const [videoUrlError, setVideoUrlError] = useState('');
 
   const fb = useRef({ auth: null, db: null });
   const fileInputRef = useRef(null);
   const toastTimer = useRef(null);
+  const activePlayerIdRef = useRef(LEGACY_PLAYER_ID);
+  const restoredPlayerRef = useRef(false);
+  const legacyMetaRef = useRef({
+    seasons: previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }],
+    activeSeasonId: previewBoot?.legacyActiveSeasonId ?? 'default',
+  });
 
   const showToast = (message, type = 'error') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -79,6 +106,7 @@ const BasketballTrackerContent = () => {
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   useEffect(() => {
+    if (previewMode) return undefined;
     const init = async () => {
       try {
         const { auth, db } = getFirebase();
@@ -103,14 +131,15 @@ const BasketballTrackerContent = () => {
       }
     };
     init();
-  }, []);
+  }, [previewMode]);
 
   useEffect(() => {
+    if (previewMode) return undefined;
     const targetUid = sharedUid || (user ? user.uid : null);
 
     // No signed-in user or shared profile yet: nothing to subscribe to.
     // (Signing out reloads the page, so stale games never linger.)
-    if (!targetUid || !fb.current.db) return;
+    if (!targetUid || !fb.current.db) return undefined;
 
     setDataLoading(true);
     const { db } = fb.current;
@@ -120,6 +149,7 @@ const BasketballTrackerContent = () => {
       const loadedGames = [];
       let loadedConfigName = null;
       let loadedSeasons = null;
+      let loadedActiveSeasonId = null;
 
       snapshot.docs.forEach((docSnap) => {
         const data = docSnap.data();
@@ -128,7 +158,7 @@ const BasketballTrackerContent = () => {
         } else if (docSnap.id === '_SEASONS_') {
           if (data.seasons && Array.isArray(data.seasons)) {
             loadedSeasons = data.seasons;
-            if (data.activeSeasonId) setActiveSeasonId(data.activeSeasonId);
+            if (data.activeSeasonId) loadedActiveSeasonId = data.activeSeasonId;
           }
         } else {
           loadedGames.push({ id: docSnap.id, ...data });
@@ -137,7 +167,17 @@ const BasketballTrackerContent = () => {
 
       setAllGames(loadedGames);
       if (loadedConfigName) setPlayerName(loadedConfigName);
-      if (loadedSeasons) setSeasons(loadedSeasons);
+      if (loadedSeasons) {
+        legacyMetaRef.current = {
+          seasons: loadedSeasons,
+          activeSeasonId: loadedActiveSeasonId || legacyMetaRef.current.activeSeasonId,
+        };
+        // Don't overwrite the season list while another player's seasons are on screen.
+        if (activePlayerIdRef.current === LEGACY_PLAYER_ID) {
+          setSeasons(loadedSeasons);
+          if (loadedActiveSeasonId) setActiveSeasonId(loadedActiveSeasonId);
+        }
+      }
       setDataLoading(false);
     }, (err) => {
       console.error('Sync Error', err);
@@ -147,11 +187,50 @@ const BasketballTrackerContent = () => {
     });
 
     return () => unsubscribe();
-  }, [user, sharedUid]);
+  }, [user, sharedUid, previewMode]);
+
+  // Extra players and the roster slot list. Permission-denied means the proposed
+  // rules are not deployed yet: keep the original single-player data and stay quiet.
+  useEffect(() => {
+    if (previewMode) return undefined;
+    const targetUid = sharedUid || (user ? user.uid : null);
+    if (!targetUid || !fb.current.db) return undefined;
+    const { db } = fb.current;
+
+    const ignoreUntilDeployed = (label) => (err) => {
+      if (err?.code === 'permission-denied') return;
+      console.warn(`${label} sync unavailable`, err?.code || err);
+    };
+
+    const unsubPlayers = onSnapshot(collection(db, 'users', targetUid, 'players'), (snap) => {
+      const next = snap.docs
+        .filter((d) => d.id !== LEGACY_PLAYER_ID)
+        .map((d) => ({ id: d.id, ...d.data() }));
+      setExtraPlayers(next);
+      const currentId = activePlayerIdRef.current;
+      if (currentId !== LEGACY_PLAYER_ID) {
+        const match = next.find((p) => p.id === currentId);
+        if (match?.seasons?.length) {
+          setSeasons(match.seasons);
+          if (match.activeSeasonId) setActiveSeasonId(match.activeSeasonId);
+        }
+      }
+    }, ignoreUntilDeployed('Players'));
+
+    const unsubRoster = onSnapshot(doc(db, 'users', targetUid, 'roster'), (snap) => {
+      setRoster(snap.exists() ? snap.data() : null);
+    }, ignoreUntilDeployed('Roster'));
+
+    return () => {
+      unsubPlayers();
+      unsubRoster();
+    };
+  }, [user, sharedUid, previewMode]);
 
   // Gameday Pass status (written only by the Stripe webhook; read-only for clients).
   useEffect(() => {
-    if (!user || !fb.current.db) return;
+    if (previewMode) return undefined;
+    if (!user || !fb.current.db) return undefined;
     const ref = doc(fb.current.db, 'users', user.uid, 'billing', 'gameday');
     const unsubscribe = onSnapshot(
       ref,
@@ -163,7 +242,25 @@ const BasketballTrackerContent = () => {
       }
     );
     return () => unsubscribe();
-  }, [user]);
+  }, [user, previewMode]);
+
+  // Restore the owner's last selected extra player once that player's doc has loaded.
+  // Share links stay on the original player so existing ?uid= links keep the same stats.
+  useEffect(() => {
+    if (previewMode || isReadOnly || !roster?.activePlayerId || restoredPlayerRef.current) return;
+    const id = roster.activePlayerId;
+    if (id === LEGACY_PLAYER_ID) {
+      restoredPlayerRef.current = true;
+      return;
+    }
+    const match = extraPlayers.find((p) => p.id === id);
+    if (!match) return;
+    restoredPlayerRef.current = true;
+    activePlayerIdRef.current = id;
+    setActivePlayerId(id);
+    if (match.seasons?.length) setSeasons(match.seasons);
+    if (match.activeSeasonId) setActiveSeasonId(match.activeSeasonId);
+  }, [roster, extraPlayers, isReadOnly, previewMode]);
 
   // Handle return from Stripe Checkout (?gameday=success | canceled).
   useEffect(() => {
@@ -210,6 +307,10 @@ const BasketballTrackerContent = () => {
   };
 
   const handleLogout = async () => {
+    if (previewMode) {
+      window.location.href = window.location.origin;
+      return;
+    }
     if (!fb.current.auth) return;
     try {
       await signOut(fb.current.auth);
@@ -220,6 +321,10 @@ const BasketballTrackerContent = () => {
   };
 
   const copyShareLink = () => {
+    if (previewMode) {
+      showToast('Share links are available on a signed-in account.', 'info');
+      return;
+    }
     if (!user) return;
     const link = `${window.location.origin}?uid=${user.uid}`;
     if (navigator.clipboard?.writeText) {
@@ -231,17 +336,137 @@ const BasketballTrackerContent = () => {
     }
   };
 
+  const playerGames = useMemo(
+    () => allGames.filter((g) => gameBelongsToPlayer(g, activePlayerId)),
+    [allGames, activePlayerId]
+  );
+
   const currentSeasonGames = useMemo(() => {
-    if (activeSeasonId === 'all_time') return allGames;
-    return allGames.filter((g) => {
+    if (activeSeasonId === 'all_time') return playerGames;
+    return playerGames.filter((g) => {
       if (!g.seasonId) return activeSeasonId === 'default';
       return g.seasonId === activeSeasonId;
     });
-  }, [allGames, activeSeasonId]);
+  }, [playerGames, activeSeasonId]);
 
   const getUserRef = (docId) => {
     if (isReadOnly || !user || !fb.current.db) return null;
     return doc(fb.current.db, 'users', user.uid, 'games', docId);
+  };
+
+  const persistSeasons = async (nextSeasons, nextActiveId) => {
+    if (isReadOnly) return;
+    if (activePlayerIdRef.current === LEGACY_PLAYER_ID) {
+      legacyMetaRef.current = { seasons: nextSeasons, activeSeasonId: nextActiveId };
+      const ref = getUserRef('_SEASONS_');
+      if (ref) await setDoc(ref, { seasons: nextSeasons, activeSeasonId: nextActiveId, _hidden: true }, { merge: true });
+      return;
+    }
+    const pid = activePlayerIdRef.current;
+    setExtraPlayers((prev) => prev.map((p) => (p.id === pid ? { ...p, seasons: nextSeasons, activeSeasonId: nextActiveId } : p)));
+    if (previewMode || !user || !fb.current.db) return;
+    try {
+      await setDoc(doc(fb.current.db, 'users', user.uid, 'players', pid), {
+        seasons: nextSeasons,
+        activeSeasonId: nextActiveId,
+      }, { merge: true });
+    } catch (err) {
+      console.error('Season save failed', err);
+      showToast(isRulesNotDeployed(err)
+        ? 'Could not save seasons for this player yet. Your original player was not changed.'
+        : 'Could not save seasons. Check your connection and try again.');
+    }
+  };
+
+  const showActivePlayer = (id, player) => {
+    if (activePlayerIdRef.current === LEGACY_PLAYER_ID && id !== LEGACY_PLAYER_ID) {
+      legacyMetaRef.current = { seasons, activeSeasonId };
+    }
+    activePlayerIdRef.current = id;
+    setActivePlayerId(id);
+    setIsEditingName(false);
+    if (id === LEGACY_PLAYER_ID) {
+      setSeasons(legacyMetaRef.current.seasons);
+      setActiveSeasonId(legacyMetaRef.current.activeSeasonId);
+      return;
+    }
+    const nextSeasons = player?.seasons?.length ? player.seasons : [{ id: 'default', name: '2024 Season' }];
+    setSeasons(nextSeasons);
+    setActiveSeasonId(player?.activeSeasonId || nextSeasons[0].id);
+  };
+
+  const selectPlayer = async (id) => {
+    if (!id || id === activePlayerIdRef.current) return;
+    const player = id === LEGACY_PLAYER_ID ? null : extraPlayers.find((p) => p.id === id);
+    showActivePlayer(id, player);
+    if (previewMode || isReadOnly || !roster || !user || !fb.current.db) return;
+    try {
+      await setDoc(doc(fb.current.db, 'users', user.uid, 'roster'), { activePlayerId: id }, { merge: true });
+    } catch (err) {
+      console.warn('Active player not saved', err?.code || err);
+    }
+  };
+
+  const requestAddPlayer = () => {
+    const decision = canAddAnotherPlayer(1 + extraPlayers.length, hasGamedayAccess);
+    if (decision.reason === 'limit') {
+      showToast('This account can track up to 3 players.');
+      return;
+    }
+    if (!decision.ok) {
+      setPassIntent('roster');
+      setIsPassModalOpen(true);
+      return;
+    }
+    setIsAddPlayerOpen(true);
+  };
+
+  const handleCreatePlayer = async (name) => {
+    const decision = canAddAnotherPlayer(1 + extraPlayers.length, hasGamedayAccess);
+    if (!decision.ok) {
+      setIsAddPlayerOpen(false);
+      if (decision.reason === 'limit') showToast('This account can track up to 3 players.');
+      else {
+        setPassIntent('roster');
+        setIsPassModalOpen(true);
+      }
+      return;
+    }
+    const player = createExtraPlayer(name, extraPlayers.length + 1);
+    setIsAddPlayerOpen(false);
+    const adopt = (nextRoster) => {
+      setExtraPlayers((prev) => (prev.some((p) => p.id === player.id) ? prev : [...prev, player]));
+      if (nextRoster) setRoster(nextRoster);
+      showActivePlayer(player.id, player);
+      showToast(`${player.name} added. ${ONE_PLAYER_PER_GAME}`, 'success');
+    };
+    if (previewMode || !user || !fb.current.db) {
+      adopt({
+        playerIds: rosterPlayerIds([...extraPlayers.map((p) => p.id), player.id]),
+        activePlayerId: player.id,
+      });
+      return;
+    }
+    const ids = rosterPlayerIds([...extraPlayers.map((p) => p.id), player.id]);
+    const previousIds = rosterPlayerIds(extraPlayers.map((p) => p.id));
+    const previousActive = activePlayerIdRef.current;
+    const rosterRef = doc(fb.current.db, 'users', user.uid, 'roster');
+    try {
+      await setDoc(rosterRef, { playerIds: ids, activePlayerId: player.id });
+      try {
+        const { id, ...fields } = player;
+        await setDoc(doc(fb.current.db, 'users', user.uid, 'players', id), fields);
+      } catch (playerErr) {
+        await setDoc(rosterRef, { playerIds: previousIds, activePlayerId: previousActive }).catch(() => {});
+        throw playerErr;
+      }
+      adopt({ playerIds: ids, activePlayerId: player.id });
+    } catch (err) {
+      console.error('Add player failed', err);
+      showToast(isRulesNotDeployed(err)
+        ? 'Could not save the new player yet. Your original player is unchanged. Saving additional players starts after the updated Firestore rules are published.'
+        : 'Could not add that player. Check your connection and try again.');
+    }
   };
 
   const handleCreateSeason = async (e) => {
@@ -253,8 +478,7 @@ const BasketballTrackerContent = () => {
     setActiveSeasonId(newId);
     setIsSeasonModalOpen(false);
     setNewSeasonName('');
-    const ref = getUserRef('_SEASONS_');
-    if (ref) await setDoc(ref, { seasons: newSeasonList, activeSeasonId: newId, _hidden: true });
+    await persistSeasons(newSeasonList, newId);
   };
 
   const handleRenameSeason = async () => {
@@ -265,8 +489,7 @@ const BasketballTrackerContent = () => {
     if (!newName || newName.trim() === '' || newName === currentSeason.name) return;
     const updatedSeasons = seasons.map((s) => (s.id === activeSeasonId ? { ...s, name: newName } : s));
     setSeasons(updatedSeasons);
-    const ref = getUserRef('_SEASONS_');
-    if (ref) await setDoc(ref, { seasons: updatedSeasons }, { merge: true });
+    await persistSeasons(updatedSeasons, activeSeasonId);
   };
 
   const handleDeleteSeason = async () => {
@@ -278,23 +501,39 @@ const BasketballTrackerContent = () => {
     if (newSeasonList.length === 0) newSeasonList.push({ id: 'default', name: 'Default Season' });
     setSeasons(newSeasonList);
     setActiveSeasonId('all_time');
-    const ref = getUserRef('_SEASONS_');
-    if (ref) await setDoc(ref, { seasons: newSeasonList, activeSeasonId: 'all_time' }, { merge: true });
+    await persistSeasons(newSeasonList, 'all_time');
   };
 
   const handleSeasonChange = async (e) => {
     const newId = e.target.value;
     setActiveSeasonId(newId);
-    if (!isReadOnly && newId !== 'all_time') {
-      const ref = getUserRef('_SEASONS_');
-      if (ref) await setDoc(ref, { activeSeasonId: newId }, { merge: true });
+    if (isReadOnly) return;
+    if (activePlayerIdRef.current === LEGACY_PLAYER_ID) {
+      legacyMetaRef.current = { seasons, activeSeasonId: newId };
     }
+    if (newId !== 'all_time') await persistSeasons(seasons, newId);
   };
 
   const saveSharedName = async () => {
     setIsEditingName(false);
-    const ref = getUserRef('_CONFIG_');
-    if (ref) await setDoc(ref, { playerName, _hidden: true }, { merge: true });
+    const next = nameDraft.trim() || 'Player';
+    if (activePlayerIdRef.current === LEGACY_PLAYER_ID) {
+      setPlayerName(next);
+      const ref = getUserRef('_CONFIG_');
+      if (ref) await setDoc(ref, { playerName: next, _hidden: true }, { merge: true });
+      return;
+    }
+    const pid = activePlayerIdRef.current;
+    setExtraPlayers((prev) => prev.map((p) => (p.id === pid ? { ...p, name: next } : p)));
+    if (previewMode || !user || !fb.current.db) return;
+    try {
+      await setDoc(doc(fb.current.db, 'users', user.uid, 'players', pid), { name: next }, { merge: true });
+    } catch (err) {
+      console.error('Name save failed', err);
+      showToast(isRulesNotDeployed(err)
+        ? 'Could not rename this player yet. Your original player was not changed.'
+        : 'Could not save that name. Check your connection and try again.');
+    }
   };
 
   const handleInput = (e) => {
@@ -326,6 +565,7 @@ const BasketballTrackerContent = () => {
       setIsModalOpen(true);
     } else {
       // Quick Tap needs the Gameday Pass; offer it, with a free Manual Entry fallback.
+      setPassIntent('quicktap');
       setIsPassModalOpen(true);
     }
   };
@@ -349,6 +589,13 @@ const BasketballTrackerContent = () => {
     const gameId = editingGame ? String(editingGame) : String(Date.now());
     const targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
     const newGame = { ...formData, id: gameId, seasonId: targetSeasonId };
+    if (activePlayerIdRef.current !== LEGACY_PLAYER_ID) newGame.playerId = activePlayerIdRef.current;
+    if (previewMode) {
+      setAllGames((prev) => [...prev.filter((g) => String(g.id) !== gameId), newGame]);
+      setIsModalOpen(false);
+      setHistoryStack([]);
+      return;
+    }
     const ref = getUserRef(gameId);
     if (ref) {
       try {
@@ -364,6 +611,11 @@ const BasketballTrackerContent = () => {
 
   const deleteGame = async () => {
     if (!gameToDelete || isReadOnly) return;
+    if (previewMode) {
+      setAllGames((prev) => prev.filter((g) => String(g.id) !== String(gameToDelete)));
+      setGameToDelete(null);
+      return;
+    }
     const ref = getUserRef(String(gameToDelete));
     if (ref) {
       try {
@@ -378,7 +630,7 @@ const BasketballTrackerContent = () => {
 
   const exportCSV = () => {
     const head = ['Season', 'Date', 'Opponent', 'Result', 'Score', 'PTS', 'OREB', 'DREB', 'TOT', 'AST', 'STL', 'BLK', 'TO', 'PF', 'FTM', 'FTA', '2PM', '2PA', '3PM', '3PA', 'Notes', 'Video URL'];
-    const rows = allGames.map((g) => {
+    const rows = playerGames.map((g) => {
       const sName = seasons.find((s) => s.id === g.seasonId)?.name || 'Default';
       return [
         toCsvField(sName), g.date, toCsvField(g.opponent), g.result, g.score, g.pts, g.oreb, g.dreb, g.reb, g.ast, g.stl, g.blk, g.to, g.pf,
@@ -416,6 +668,11 @@ const BasketballTrackerContent = () => {
   const handleFileUpload = async (event) => {
     const file = event.target.files[0];
     if (!file || isReadOnly) return;
+    if (previewMode) {
+      showToast('CSV import saves on a signed-in account.', 'info');
+      event.target.value = null;
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async (e) => {
       try {
@@ -427,7 +684,7 @@ const BasketballTrackerContent = () => {
         let importedCount = 0;
         let skippedCount = 0;
         const { db } = fb.current;
-        const existingFingerprints = new Set(allGames.map((g) => `${g.date}_${(g.opponent || '').trim().toLowerCase()}`));
+        const existingFingerprints = new Set(playerGames.map((g) => `${g.date}_${(g.opponent || '').trim().toLowerCase()}`));
         let currentSeasonsList = [...seasons];
         let seasonsUpdated = false;
 
@@ -463,13 +720,14 @@ const BasketballTrackerContent = () => {
             fg2a: Number(matches[dateIdx + 16]) || 0, fg3m: Number(matches[dateIdx + 17]) || 0, fg3a: Number(matches[dateIdx + 18]) || 0,
             notes: matches[dateIdx + 19] || '', videoUrl: matches[dateIdx + 20] || ''
           };
+          if (activePlayerIdRef.current !== LEGACY_PLAYER_ID) newGame.playerId = activePlayerIdRef.current;
           await setDoc(doc(db, 'users', user.uid, 'games', newGame.id), newGame);
           importedCount++;
           existingFingerprints.add(fingerprint);
         }
         if (seasonsUpdated) {
           setSeasons(currentSeasonsList);
-          await setDoc(doc(db, 'users', user.uid, 'games', '_SEASONS_'), { seasons: currentSeasonsList, activeSeasonId, _hidden: true });
+          await persistSeasons(currentSeasonsList, activeSeasonId);
         }
         showToast(`Import complete: added ${importedCount}, skipped ${skippedCount} duplicate${skippedCount === 1 ? '' : 's'}.`, 'success');
       } catch (err) {
@@ -513,6 +771,23 @@ const BasketballTrackerContent = () => {
     });
   };
 
+  const activePlayerName = activePlayerId === LEGACY_PLAYER_ID
+    ? playerName
+    : (extraPlayers.find((p) => p.id === activePlayerId)?.name || 'Player');
+
+  const rosterPlayers = [
+    { id: LEGACY_PLAYER_ID, name: playerName || 'Player' },
+    ...extraPlayers
+      .filter((p) => p.id !== LEGACY_PLAYER_ID)
+      .map((p) => ({ id: p.id, name: p.name || 'Player' })),
+  ];
+
+  const beginEditName = () => {
+    if (isReadOnly) return;
+    setNameDraft(activePlayerName);
+    setIsEditingName(true);
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -548,6 +823,7 @@ const BasketballTrackerContent = () => {
         onUndo={undoLast}
         hasGamedayAccess={hasGamedayAccess}
         user={user}
+        trackedPlayerName={activePlayerName}
       />
       </>
     );
@@ -557,6 +833,12 @@ const BasketballTrackerContent = () => {
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+
+      {previewMode && (
+        <div className="bg-slate-800 text-white text-center py-1.5 px-3 text-xs font-medium">
+          Sample roster preview. Nothing is saved to an account.
+        </div>
+      )}
 
       {isReadOnly && (
         <div className="bg-orange-600 text-white text-center py-2 text-sm font-bold flex items-center justify-center gap-2">
@@ -577,26 +859,36 @@ const BasketballTrackerContent = () => {
       </picture>
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between xl:gap-4">
-          <div className="flex items-end gap-3 w-full xl:w-auto justify-between">
-            <div className="min-w-0">
-              <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Player</div>
-              {isEditingName && !isReadOnly ? (
-                <div className="flex items-center gap-2">
-                  <input id="player-name" aria-label="Player" autoFocus className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" value={playerName} onChange={(e) => setPlayerName(e.target.value)} onBlur={saveSharedName} />
-                  <button type="button" onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full" aria-label="Save player name"><Check size={16} /></button>
-                </div>
-              ) : (
-                <h1 onClick={() => !isReadOnly && setIsEditingName(true)} className={`text-xl font-bold flex items-center gap-2 min-h-10 min-w-0 ${!isReadOnly && 'cursor-pointer'}`}>
-                  <span className="truncate">{playerName}</span> {!isReadOnly && <Edit2 size={12} className="text-gray-300 shrink-0" />}
-                </h1>
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between xl:gap-4">
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 w-full xl:w-auto">
+            <div className="flex items-end justify-between gap-3 w-full sm:w-auto">
+              <div className="min-w-0">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Player</div>
+                {isEditingName && !isReadOnly ? (
+                  <div className="flex items-center gap-2">
+                    <input id="player-name" aria-label="Player" autoFocus className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} onBlur={saveSharedName} />
+                    <button type="button" onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full" aria-label="Save player name"><Check size={16} /></button>
+                  </div>
+                ) : (
+                  <h1 onClick={beginEditName} className={`text-xl font-bold flex items-center gap-2 min-h-10 min-w-0 ${!isReadOnly && 'cursor-pointer'}`}>
+                    <span className="truncate">{activePlayerName}</span> {!isReadOnly && <Edit2 size={12} className="text-gray-300 shrink-0" />}
+                  </h1>
+                )}
+              </div>
+              {!isReadOnly && (
+                <button type="button" onClick={openNewGame} className="sm:hidden shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-bold shadow-md active:scale-95 whitespace-nowrap">
+                  <Plus size={18} /> Add Game
+                </button>
               )}
             </div>
-            {!isReadOnly && (
-              <button type="button" onClick={openNewGame} className="sm:hidden shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-bold shadow-md active:scale-95 whitespace-nowrap">
-                <Plus size={18} /> Add Game
-              </button>
-            )}
+            <PlayerSwitcher
+              players={rosterPlayers}
+              activePlayerId={activePlayerId}
+              readOnly={isReadOnly}
+              onSelect={selectPlayer}
+              onAdd={requestAddPlayer}
+            />
           </div>
 
           <div className="flex flex-wrap items-end gap-2 w-full xl:w-auto">
@@ -633,10 +925,10 @@ const BasketballTrackerContent = () => {
                   <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Manage your Gameday Pass subscription">
                     {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Manage Pass
                   </button>
-                ) : OWNER_UIDS.has(user?.uid) ? (
+                ) : (OWNER_UIDS.has(user?.uid) || (previewMode && hasGamedayAccess)) ? (
                   <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
                 ) : (
-                  <button type="button" onClick={() => setIsPassModalOpen(true)} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
+                  <button type="button" onClick={() => { setPassIntent('quicktap'); setIsPassModalOpen(true); }} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
                 )}
                 <button type="button" onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share" aria-label="Share"><Share2 size={18} /></button>
                 <button type="button" onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out" aria-label="Sign Out"><LogOut size={18} /></button>
@@ -646,6 +938,10 @@ const BasketballTrackerContent = () => {
               <button type="button" onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">Exit View</button>
             )}
           </div>
+        </div>
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium text-amber-950">
+          {ONE_PLAYER_PER_GAME}
+        </p>
         </div>
       </header>
 
@@ -793,8 +1089,21 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
+      {isAddPlayerOpen && !isReadOnly && (
+        <AddPlayerModal
+          existingNames={rosterPlayers.map((p) => p.name)}
+          onClose={() => setIsAddPlayerOpen(false)}
+          onCreate={handleCreatePlayer}
+        />
+      )}
+
       {isPassModalOpen && !isReadOnly && (
-        <GamedayPassModal user={user} onClose={() => setIsPassModalOpen(false)} onContinueManual={continueWithManualEntry} />
+        <GamedayPassModal
+          user={user}
+          intent={passIntent}
+          onClose={() => setIsPassModalOpen(false)}
+          onContinueManual={passIntent === 'roster' ? undefined : continueWithManualEntry}
+        />
       )}
 
       <div className="text-center text-[10px] text-gray-300 pb-4">

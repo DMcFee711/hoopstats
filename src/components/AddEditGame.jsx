@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Undo2, ArrowLeft, Lock } from 'lucide-react';
 import GamedayPassModal from './GamedayPassModal';
+import { ONE_PLAYER_PER_GAME } from '../lib/players';
 
 /**
  * Full-screen Add / Edit Game view.
@@ -20,6 +21,7 @@ const AddEditGame = ({
   onUndo,
   hasGamedayAccess = false,
   user = null,
+  trackedPlayerName = '',
 }) => {
   const [isPassModalOpen, setIsPassModalOpen] = useState(false);
   // Quick Tap is a Gameday Pass feature; without access always fall back to Manual Entry.
@@ -50,6 +52,13 @@ const AddEditGame = ({
       </div>
 
       <form onSubmit={onSave} className="flex-1 overflow-y-auto p-4 space-y-5 pb-10">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
+          {trackedPlayerName ? (
+            <>Logging this game for <span className="font-bold">{trackedPlayerName}</span>. </>
+          ) : null}
+          {ONE_PLAYER_PER_GAME}
+        </div>
+
         {/* Basic Info */}
         <div className="grid grid-cols-2 gap-3">
           <div>
