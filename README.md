@@ -8,7 +8,7 @@ Live: https://gethoopstats.app/
 
 - React 19 + Vite 7
 - Tailwind CSS 3 (compiled at build time via PostCSS)
-- Firebase Authentication (Google sign-in) and Cloud Firestore (project `mystats-388fd`)
+- Firebase Authentication (Google and email/password sign-in) and Cloud Firestore (project `mystats-388fd`)
 - Hosted on Vercel
 
 ## Data model

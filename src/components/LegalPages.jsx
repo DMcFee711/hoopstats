@@ -9,7 +9,7 @@ const LAST_UPDATED = 'December 13, 2026';
 const PRIVACY = [
   { h: 'Overview', p: ['HoopStats (gethoopstats.app) is a basketball stat tracker. This policy explains what information we collect, how it is used, and the choices you have.'] },
   { h: 'Information we collect', p: [
-    'Account information: when you sign in with Google, we receive your name, email address and a unique account ID from Google through Firebase Authentication.',
+    'Account information: when you sign in with Google or with email and password, Firebase Authentication gives us your email address and a unique account ID. Google sign-in also includes your name. We never see or store your password.',
     'Your stats: the games, seasons, notes and video links you enter are stored in Google Cloud Firestore under your account.',
     'Billing information: if you buy a Gameday Pass, payment is handled by Stripe. We never see or store your card number. We store your Stripe customer ID, subscription ID, plan status and renewal date so we can unlock the feature.',
   ] },
@@ -24,7 +24,7 @@ const PRIVACY = [
 const TERMS = [
   { h: 'Acceptance', p: ['By using HoopStats (gethoopstats.app) you agree to these Terms of Service. If you do not agree, please do not use the service.'] },
   { h: 'The service', p: ['HoopStats lets you track basketball game statistics, view season averages, export data and share a read-only link. Core features are free. Quick Tap live stat tracking requires the paid Gameday Pass.'] },
-  { h: 'Your account and content', p: ['You sign in with Google and are responsible for activity on your account. You own the stats and notes you enter. You are responsible for what you share and for keeping your share link private if you do not want others to see your stats.'] },
+  { h: 'Your account and content', p: ['You sign in with Google or with email and password, and you are responsible for activity on your account and for keeping your password private. You own the stats and notes you enter. You are responsible for what you share and for keeping your share link private if you do not want others to see your stats.'] },
   { h: 'Gameday Pass subscription', p: [
     'The Gameday Pass costs $4.99 USD per year (plus any applicable taxes) and unlocks Quick Tap live stat tracking.',
     'It renews automatically each year until you cancel. You can cancel anytime from the Manage Pass button in the app, which opens the Stripe customer portal. After you cancel, you keep access until the end of the period you already paid for.',
