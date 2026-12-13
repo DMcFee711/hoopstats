@@ -565,80 +565,91 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="w-full bg-black">
-        <img src="/banner.jpg" alt="HoopStats" className="w-full h-auto object-cover max-h-28 sm:max-h-36" />
-      </div>
+      <picture className="block w-full bg-black">
+        <source media="(min-width: 640px)" srcSet="/banner-wide.jpg" />
+        <img
+          src="/banner.jpg"
+          alt="HoopStats — Track Your Game. Own Your Stats."
+          width={1760}
+          height={576}
+          className="block h-auto w-full sm:h-40 sm:max-h-40 sm:object-cover sm:object-center"
+        />
+      </picture>
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
-            <div>
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between xl:gap-4">
+          <div className="flex items-end gap-3 w-full xl:w-auto justify-between">
+            <div className="min-w-0">
+              <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Player</div>
               {isEditingName && !isReadOnly ? (
                 <div className="flex items-center gap-2">
-                  <input autoFocus className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" value={playerName} onChange={(e) => setPlayerName(e.target.value)} onBlur={saveSharedName} />
-                  <button onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full"><Check size={16} /></button>
+                  <input id="player-name" aria-label="Player" autoFocus className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" value={playerName} onChange={(e) => setPlayerName(e.target.value)} onBlur={saveSharedName} />
+                  <button type="button" onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full" aria-label="Save player name"><Check size={16} /></button>
                 </div>
               ) : (
-                <h1 onClick={() => !isReadOnly && setIsEditingName(true)} className={`text-xl font-bold flex items-center gap-2 ${!isReadOnly && 'cursor-pointer'}`}>
-                  {playerName} {!isReadOnly && <Edit2 size={12} className="text-gray-300" />}
+                <h1 onClick={() => !isReadOnly && setIsEditingName(true)} className={`text-xl font-bold flex items-center gap-2 min-h-10 min-w-0 ${!isReadOnly && 'cursor-pointer'}`}>
+                  <span className="truncate">{playerName}</span> {!isReadOnly && <Edit2 size={12} className="text-gray-300 shrink-0" />}
                 </h1>
               )}
             </div>
             {!isReadOnly && (
-              <button onClick={openNewGame} className="sm:hidden flex items-center gap-1.5 px-4 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-bold shadow-md active:scale-95">
+              <button type="button" onClick={openNewGame} className="sm:hidden shrink-0 flex items-center gap-1.5 px-3.5 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-bold shadow-md active:scale-95 whitespace-nowrap">
                 <Plus size={18} /> Add Game
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="flex items-center bg-slate-100 rounded-xl p-1 gap-1">
-              <select value={activeSeasonId} onChange={handleSeasonChange} className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1.5">
-                <option value="all_time" className="font-bold">Career Stats (All)</option>
-                {seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              {!isReadOnly && (
-                <>
-                  <button onClick={() => setIsSeasonModalOpen(true)} className="p-1.5 hover:bg-white rounded-lg shadow-sm text-slate-500" title="New Season"><Plus size={14} /></button>
-                  {activeSeasonId !== 'all_time' && (
-                    <>
-                      <button onClick={handleRenameSeason} className="p-1.5 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded-lg" title="Rename"><Pencil size={14} /></button>
-                      <button onClick={handleDeleteSeason} className="p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg" title="Delete"><Trash2 size={14} /></button>
-                    </>
-                  )}
-                </>
-              )}
+          <div className="flex flex-wrap items-end gap-2 w-full xl:w-auto">
+            <div className="min-w-0">
+              <label htmlFor="season-select" className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Seasons</label>
+              <div className="flex items-center bg-slate-100 rounded-xl p-1 gap-0.5">
+                <select id="season-select" value={activeSeasonId} onChange={handleSeasonChange} className="bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1.5 max-w-[9.5rem] sm:max-w-[11rem]">
+                  <option value="all_time" className="font-bold">Career Stats (All)</option>
+                  {seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+                {!isReadOnly && (
+                  <>
+                    <button type="button" onClick={() => setIsSeasonModalOpen(true)} className="p-1.5 hover:bg-white rounded-lg shadow-sm text-slate-500" title="New Season" aria-label="New Season"><Plus size={14} /></button>
+                    {activeSeasonId !== 'all_time' && (
+                      <>
+                        <button type="button" onClick={handleRenameSeason} className="p-1.5 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded-lg" title="Rename" aria-label="Rename season"><Pencil size={14} /></button>
+                        <button type="button" onClick={handleDeleteSeason} className="p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg" title="Delete" aria-label="Delete season"><Trash2 size={14} /></button>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
 
             {!isReadOnly && (
-              <>
-                <div className="h-6 w-px bg-slate-200 hidden sm:block" />
-                <button onClick={handlePrint} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg" title="Print Game Sheet"><Printer size={18} /></button>
-                <button onClick={triggerImport} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold"><Upload size={16} /> Import</button>
-                <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16} /> Export</button>
-                <button onClick={openNewGame} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95"><Plus size={16} /> Add</button>
-                <div className="h-6 w-px bg-slate-200 hidden sm:block" />
+              <div className="flex flex-wrap items-center gap-1.5 xl:gap-2">
+                <div className="h-6 w-px bg-slate-200 hidden xl:block" />
+                <button type="button" onClick={handlePrint} className="hidden sm:flex items-center gap-1.5 px-2 py-2 bg-slate-100 rounded-lg text-sm font-bold whitespace-nowrap" title="Print Game Sheet" aria-label="Print Game Sheet"><Printer size={16} /> Print Game Sheet</button>
+                <button type="button" onClick={triggerImport} className="hidden sm:flex items-center gap-1.5 px-2 py-2 bg-blue-50 text-blue-700 border border-blue-100 rounded-lg text-sm font-bold whitespace-nowrap"><Upload size={16} /> Import</button>
+                <button type="button" onClick={exportCSV} className="hidden sm:flex items-center gap-1.5 px-2 py-2 bg-slate-100 rounded-lg text-sm font-bold whitespace-nowrap"><Download size={16} /> Export</button>
+                <button type="button" onClick={openNewGame} className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 whitespace-nowrap"><Plus size={16} /> Add Game</button>
+                <div className="h-6 w-px bg-slate-200 hidden xl:block" />
                 {billingDoc?.stripeCustomerId ? (
-                  <button onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold disabled:opacity-60" title="Manage your Gameday Pass subscription">
+                  <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Manage your Gameday Pass subscription">
                     {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Manage Pass
                   </button>
                 ) : OWNER_UIDS.has(user?.uid) ? (
-                  <span className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
+                  <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
                 ) : (
-                  <button onClick={() => setIsPassModalOpen(true)} className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
+                  <button type="button" onClick={() => setIsPassModalOpen(true)} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
                 )}
-                <button onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share"><Share2 size={18} /></button>
-                <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out"><LogOut size={18} /></button>
-              </>
+                <button type="button" onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share" aria-label="Share"><Share2 size={18} /></button>
+                <button type="button" onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out" aria-label="Sign Out"><LogOut size={18} /></button>
+              </div>
             )}
             {isReadOnly && (
-              <button onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">Exit View</button>
+              <button type="button" onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">Exit View</button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-5 space-y-5">
+      <main className="max-w-7xl mx-auto px-4 py-5 space-y-5">
         {!isReadOnly && (
           <div className="sm:hidden grid grid-cols-3 gap-2">
             <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2.5 bg-blue-50 text-blue-700 border border-blue-100 rounded-xl text-xs font-bold"><Upload size={14} /> Import</button>
@@ -647,9 +658,9 @@ const BasketballTrackerContent = () => {
           </div>
         )}
         {!isReadOnly && (
-          <div className="sm:hidden grid grid-cols-2 gap-2">
-            <button onClick={handlePrint} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold"><Printer size={14} /> Print Sheet</button>
-            <button onClick={copyShareLink} className="w-full flex items-center justify-center gap-2 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold"><Share2 size={14} /> Share</button>
+          <div className="sm:hidden flex gap-2">
+            <button type="button" onClick={handlePrint} className="flex flex-1 items-center justify-center gap-1.5 px-2 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold whitespace-nowrap" title="Print Game Sheet" aria-label="Print Game Sheet"><Printer size={14} /> Print Game Sheet</button>
+            <button type="button" onClick={copyShareLink} className="flex shrink-0 items-center justify-center gap-1.5 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold whitespace-nowrap"><Share2 size={14} /> Share</button>
           </div>
         )}
 
