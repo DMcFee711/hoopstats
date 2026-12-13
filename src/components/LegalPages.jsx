@@ -1,4 +1,3 @@
-import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 
 // NOTE: starter policy text for HoopStats. Review it (ideally with legal counsel)
@@ -23,10 +22,11 @@ const PRIVACY = [
 
 const TERMS = [
   { h: 'Acceptance', p: ['By using HoopStats (gethoopstats.app) you agree to these Terms of Service. If you do not agree, please do not use the service.'] },
-  { h: 'The service', p: ['HoopStats lets you track basketball game statistics, view season averages, export data and share a read-only link. Core features are free. Quick Tap live stat tracking requires the paid Gameday Pass.'] },
+  { h: 'The service', p: ['HoopStats lets you track basketball game statistics, view season averages, export data and share a read-only link. Core features are free for one player. Quick Tap live stat tracking, and tracking up to 3 players, require the paid Gameday Pass.'] },
   { h: 'Your account and content', p: ['You sign in with Google or with email and password, and you are responsible for activity on your account and for keeping your password private. You own the stats and notes you enter. You are responsible for what you share and for keeping your share link private if you do not want others to see your stats.'] },
   { h: 'Gameday Pass subscription', p: [
-    'The Gameday Pass costs $4.99 USD per year (plus any applicable taxes) and unlocks Quick Tap live stat tracking.',
+    'The Gameday Pass costs $4.99 USD per year (plus any applicable taxes) and unlocks Quick Tap live stat tracking. It also covers up to 3 players on one account, each with their own seasons. Only one player can be tracked per game.',
+    'The $4.99 per year founding price stays the same for as long as the pass keeps renewing.',
     'It renews automatically each year until you cancel. You can cancel anytime from the Manage Pass button in the app, which opens the Stripe customer portal. After you cancel, you keep access until the end of the period you already paid for.',
     'Payments are processed by Stripe. Except where required by law, fees are non-refundable once a billing period has started; if you were charged in error, contact us and we will make it right.',
   ] },

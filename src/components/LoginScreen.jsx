@@ -23,7 +23,7 @@ const SUBMIT_LABEL = {
 const inputClass =
   'w-full bg-black/50 border border-white/20 text-white placeholder:text-white/55 rounded-xl px-3 py-3 outline-none focus:border-orange-400 focus:ring-1 focus:ring-orange-400';
 
-const LoginScreen = ({ onLogin, loading }) => {
+const LoginScreen = ({ onLogin, loading, onBack }) => {
   const [emailOpen, setEmailOpen] = useState(false);
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
@@ -104,6 +104,16 @@ const LoginScreen = ({ onLogin, loading }) => {
 
       {/* Dark gradient at bottom so button is readable */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 z-20 rounded-full bg-black/45 px-3 py-2 text-sm font-bold text-white/90"
+        >
+          Back
+        </button>
+      )}
 
       {/* Spacer to push controls to bottom */}
       <div className="flex-1" />
