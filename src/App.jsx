@@ -442,7 +442,7 @@ const BasketballTrackerContent = () => {
       setExtraPlayers((prev) => (prev.some((p) => p.id === player.id) ? prev : [...prev, player]));
       if (nextRoster) setRoster(nextRoster);
       showActivePlayer(player.id, player);
-      showToast(`${player.name} added. ${ONE_PLAYER_PER_GAME}`, 'success');
+      showToast(`${player.name} added.`, 'success');
     };
     if (previewMode || !user || !fb.current.db) {
       adopt({
@@ -910,8 +910,7 @@ const BasketballTrackerContent = () => {
       </picture>
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2">
-        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2 w-full xl:w-auto">
             <div className="flex items-end justify-between gap-3 w-full sm:w-auto">
               <div className="min-w-0">
@@ -999,10 +998,6 @@ const BasketballTrackerContent = () => {
               <button type="button" onClick={handleLogout} className="flex items-center gap-2 px-3 py-2 bg-slate-900 text-white rounded-lg text-sm font-bold">Exit View</button>
             )}
           </div>
-        </div>
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium text-amber-950">
-          {ONE_PLAYER_PER_GAME}
-        </p>
         </div>
       </header>
 
