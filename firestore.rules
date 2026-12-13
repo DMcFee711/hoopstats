@@ -1,12 +1,181 @@
 rules_version = '2';
+// PROPOSED multi-player rules. Not deployed to mystats-388fd.
+// Publish later with: npx firebase-tools deploy --only firestore:rules
+//
+// Data model:
+//   users/{uid}/games/{gameId}     original collection. Games with no playerId
+//                                  (or playerId == "legacy") belong to the
+//                                  original player. _CONFIG_ and _SEASONS_
+//                                  remain that player's name and seasons.
+//   users/{uid}/players/{playerId} extra players only (id p_<digits>). Each
+//                                  doc holds name, seasons, activeSeasonId.
+//   users/{uid}/meta/roster        slot list, max 3, slot 0 is always "legacy".
+//                                  This is the document rules count, because
+//                                  rules cannot query a collection. The extra
+//                                  "meta" collection makes the path a valid
+//                                  document (even number of segments).
+//   users/{uid}/billing/gameday    unchanged. Owner read, Admin SDK write.
+//
+// Entitlement: claiming a roster slot beyond the original player requires a
+// Gameday Pass. The check reads users/{uid}/billing/gameday (or the
+// complimentary owner uid). Creating the player doc and writing that
+// player's games only require the id to already be on the roster, so a pass
+// that lapses does not lock stats already added.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/games/{document=**} {
-      // Anyone can READ (if they have the link)
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Keep in sync with OWNER_UIDS in src/lib/billing.js.
+    function isComplimentaryOwner(userId) {
+      return userId == '1no0iWdpUkSCA39mQus19MdRhim2';
+    }
+
+    function billingPath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/billing/gameday;
+    }
+
+    function rosterPath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/meta/roster;
+    }
+
+    // Mirrors hasActiveGamedayPass(): complimentary owner, or billing status
+    // active/trialing and currentPeriodEnd absent, null, or still in the future.
+    // Ternary (not &&) so a missing billing doc does not throw for the owner.
+    function passDocOpen(data) {
+      let statusOk = ('status' in data)
+        ? (data.status == 'active' || data.status == 'trialing')
+        : false;
+      let open = (!('currentPeriodEnd' in data) || data.currentPeriodEnd == null)
+        ? true
+        : data.currentPeriodEnd > request.time.toMillis();
+      return statusOk && open;
+    }
+
+    function hasGamedayPass(userId) {
+      return isComplimentaryOwner(userId)
+        ? true
+        : (exists(billingPath(userId)) ? passDocOpen(get(billingPath(userId)).data) : false);
+    }
+
+    function extraPlayerIdOk(id) {
+      return id is string && id.matches('^p_[0-9]{10,16}$');
+    }
+
+    // 1–3 ids. Index 0 is the original player. Indexes 1 and 2 are optional
+    // extra players, distinct from each other.
+    function validIdList(ids) {
+      let secondOk = ids.size() < 2 ? true : extraPlayerIdOk(ids[1]);
+      let thirdOk = ids.size() < 3 ? true : (extraPlayerIdOk(ids[2]) && ids[2] != ids[1]);
+      return ids is list
+        && ids.size() >= 1
+        && ids.size() <= 3
+        && ids[0] == 'legacy'
+        && secondOk
+        && thirdOk;
+    }
+
+    function rosterShapeOk() {
+      let data = request.resource.data;
+      let idsOk = ('playerIds' in data) ? validIdList(data.playerIds) : false;
+      let activeOk = (('activePlayerId' in data) && idsOk)
+        ? (data.activePlayerId is string && data.activePlayerId in data.playerIds)
+        : false;
+      return idsOk && activeOk;
+    }
+
+    // True when the write puts an extra-player id on the roster that was not
+    // already there. Compared against the doc before this write. A missing
+    // roster counts as ["legacy"], so the first extra player is gated too.
+    function rosterIdsOrLegacy(data) {
+      return ('playerIds' in data)
+        ? (data.playerIds is list ? data.playerIds : ['legacy'])
+        : ['legacy'];
+    }
+
+    function introducesExtraPlayer(userId) {
+      let data = request.resource.data;
+      let next = ('playerIds' in data) ? rosterIdsOrLegacy(data) : ['legacy'];
+      let prev = exists(rosterPath(userId))
+        ? rosterIdsOrLegacy(get(rosterPath(userId)).data)
+        : ['legacy'];
+      let secondNew = next.size() > 1 ? !(next[1] in prev) : false;
+      let thirdNew = next.size() > 2 ? !(next[2] in prev) : false;
+      return secondNew || thirdNew;
+    }
+
+    function playerListed(userId, playerId) {
+      return exists(rosterPath(userId))
+        ? (playerId in get(rosterPath(userId)).data.playerIds)
+        : false;
+    }
+
+    function validPlayerDoc(data) {
+      let nameOk = !('name' in data) ? false
+        : !(data.name is string) ? false
+        : (data.name.size() > 0 && data.name.size() <= 40);
+      let seasonsOk = !('seasons' in data) ? false
+        : !(data.seasons is list) ? false
+        : (data.seasons.size() > 0 && data.seasons.size() <= 40);
+      let activeOk = !('activeSeasonId' in data) ? false
+        : !(data.activeSeasonId is string) ? false
+        : (data.activeSeasonId.size() > 0 && data.activeSeasonId.size() <= 64);
+      return nameOk && seasonsOk && activeOk;
+    }
+
+    // Missing or null playerId stays the original player, which is how every
+    // game written before multi-player is shaped. Ternary, not ||, so a legacy
+    // game save does not get() a roster doc that does not exist yet.
+    function gamePlayerOk(userId) {
+      let data = request.resource.data;
+      let pid = (!('playerId' in data) || data.playerId == null) ? 'legacy' : data.playerId;
+      return pid == 'legacy' ? true
+        : !(pid is string) ? false
+        : !exists(rosterPath(userId)) ? false
+        : ('playerIds' in get(rosterPath(userId)).data
+            ? (pid in get(rosterPath(userId)).data.playerIds)
+            : false);
+    }
+
+    match /users/{userId}/games/{gameId} {
+      // Anyone can READ (share links). Unchanged from the single-player app.
       allow read: if true;
-      
-      // Only the account owner can EDIT/DELETE
-      allow write: if request.auth != null && request.auth.uid == userId;
+
+      allow delete: if isOwner(userId);
+
+      // _CONFIG_ and _SEASONS_ stay writable by the owner with no playerId.
+      // Other game docs may omit playerId (original player) or use one the
+      // roster already lists.
+      allow create, update: if isOwner(userId) && (
+        gameId == '_CONFIG_' || gameId == '_SEASONS_' || gamePlayerOk(userId)
+      );
+    }
+
+    // Extra players. The original player is NOT stored here.
+    // Public read so a share link can name each player once these rules
+    // are deployed. Until then the client keeps the single-player view.
+    match /users/{userId}/players/{playerId} {
+      allow read: if true;
+
+      allow create, update: if isOwner(userId)
+        && extraPlayerIdOk(playerId)
+        && playerListed(userId, playerId)
+        && validPlayerDoc(request.resource.data);
+
+      allow delete: if isOwner(userId) && extraPlayerIdOk(playerId);
+    }
+
+    // Slot counter. Public read is the list of ids (names live on player docs
+    // and _CONFIG_). Clients cannot delete it and reset the cap.
+    match /users/{userId}/meta/roster {
+      allow read: if true;
+
+      allow create, update: if isOwner(userId)
+        && rosterShapeOk()
+        && (introducesExtraPlayer(userId) ? hasGamedayPass(userId) : true);
+
+      allow delete: if false;
     }
 
     // Gameday Pass billing state. Readable only by its owner; written only by

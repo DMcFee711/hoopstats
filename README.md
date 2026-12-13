@@ -13,15 +13,24 @@ Live: https://gethoopstats.app/
 
 ## Data model
 
-Each user's data lives under `users/{uid}/games/{docId}` in Firestore:
+Each account still has one original player. That player's data is unchanged, so existing accounts and share links keep working with no migration:
 
-- One document per game (date, opponent, result, score, box-score stats, notes, `videoUrl`, `seasonId`)
-- `_CONFIG_`: player display name
-- `_SEASONS_`: season list and the active season
+- `users/{uid}/games/{gameId}` — one document per game (date, opponent, result, score, box-score stats, notes, `videoUrl`, `seasonId`). Games with no `playerId` belong to the original player.
+- `users/{uid}/games/_CONFIG_` — original player's display name
+- `users/{uid}/games/_SEASONS_` — original player's season list and active season
 
-Gameday Pass state is stored separately at `users/{uid}/billing/gameday` (read-only to the user, written by the Stripe webhook).
+A Gameday Pass can add a second and third player (3 total). Only one player is tracked per game.
 
-Access is enforced by [`firestore.rules`](./firestore.rules): only the signed-in owner can write their data; anyone with a share link (`/?uid=<uid>`) can read it.
+- `users/{uid}/meta/roster` — `{ playerIds, activePlayerId }`. `playerIds[0]` is always `legacy` (the original player). At most 3 ids. Rules count this document because rules cannot query a collection. It sits under `meta` so the path is a valid Firestore document.
+- `users/{uid}/players/{playerId}` — extra players only (`playerId` like `p_<digits>`). Fields: `name`, `seasons`, `activeSeasonId`. Their games stay in `users/{uid}/games` with `playerId` set, so the original collection and `/?uid=<uid>` links do not move.
+
+Gameday Pass state stays at `users/{uid}/billing/gameday` (owner read, Stripe webhook write). The same pass gates Quick Tap and adding a player past the first. Owner uid `1no0iWdpUkSCA39mQus19MdRhim2` is complimentary in both `src/lib/billing.js` and `firestore.rules`.
+
+[`firestore.rules`](./firestore.rules) is the proposed ruleset for this model. It is **not deployed** to `mystats-388fd`. Until it is published, the app keeps reading and writing the original player exactly as before, and saving an additional player is denied. Do not run a data migration against the live project: the original player is recognized in the client by the missing `playerId`, and nothing rewrites existing game documents.
+
+Share links (`/?uid=<uid>`) still open the original player's games. After the rules are deployed, a shared view can switch players in read-only mode. Public read of `games` is unchanged.
+
+Local and Vercel preview hosts can open a sample roster that never touches Firestore: `/?preview=roster` (free, one player) and `/?preview=roster&pass=1` (pass, two players). `gethoopstats.app` ignores that parameter.
 
 ## Local development
 
@@ -32,6 +41,7 @@ npm install
 npm run dev       # start the dev server
 npm run lint      # ESLint
 npm run build     # production build to dist/
+npm run test:rules  # Firestore rules against the local emulator (does not touch mystats-388fd)
 npm run preview   # serve the production build locally
 ```
 
@@ -71,7 +81,7 @@ Pass state lives at `users/{uid}/billing/gameday`. Clients can read their own do
 
 - **Vercel**: every push to a branch creates a preview deployment, and merges to `main` deploy to production. Security headers are set in [`vercel.json`](./vercel.json). Google sign-in uses a popup, so do not add a `Cross-Origin-Opener-Policy: same-origin` header.
 - **Firebase**: any domain that serves the app must be listed under Firebase Console > Authentication > Settings > Authorized domains.
-- **Firestore rules**: the rules are version-controlled here. Deploy changes with the Firebase CLI:
+- **Firestore rules**: the rules are version-controlled here. The multi-player rules in this file are a proposal and are not deployed. Deploy only when you intend to publish them:
 
   ```bash
   npx firebase-tools deploy --only firestore:rules

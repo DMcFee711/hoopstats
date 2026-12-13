@@ -2,13 +2,20 @@ import React, { useState } from 'react';
 import { Zap, Check, Loader2, X, AlertCircle } from 'lucide-react';
 import { startGamedayCheckout } from '../lib/billing';
 
-const PRO_FEATURES = [
+const QUICK_TAP_FEATURES = [
   'Quick Tap live tracking: one-tap points, rebounds, assists, steals, blocks and more',
   'Undo your last tap instantly',
   'Live totals update as the game happens',
 ];
 
+const ROSTER_FEATURES = [
+  'A second or third player on this account (up to 3)',
+  'Each player keeps their own seasons and games',
+  'Only one player can be tracked per game',
+];
+
 const FREE_FEATURES = [
+  'One player',
   'Manual entry',
   'Season averages and shooting splits',
   'Share links',
@@ -19,8 +26,9 @@ const FREE_FEATURES = [
 /**
  * Upsell modal for the Gameday Pass ($4.99 / year).
  * Props: user (Firebase user), onClose, onContinueManual (optional: lets free users keep using manual entry).
+ * intent: "quicktap" (default) or "roster" when the pass is being offered to add another player.
  */
-const GamedayPassModal = ({ user, onClose, onContinueManual }) => {
+const GamedayPassModal = ({ user, onClose, onContinueManual, intent = 'quicktap' }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -56,9 +64,14 @@ const GamedayPassModal = ({ user, onClose, onContinueManual }) => {
 
         <div className="px-6 py-5 space-y-5">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-wide text-orange-600 mb-2">Unlocks Quick Tap</div>
+            <div className="text-[11px] font-bold uppercase tracking-wide text-orange-600 mb-2">
+              {intent === 'roster' ? 'Add another player' : 'Unlocks Quick Tap'}
+            </div>
             <ul className="space-y-2">
-              {PRO_FEATURES.map((f) => (
+              {(intent === 'roster'
+                ? [...ROSTER_FEATURES, ...QUICK_TAP_FEATURES]
+                : [...QUICK_TAP_FEATURES, ...ROSTER_FEATURES]
+              ).map((f) => (
                 <li key={f} className="flex items-start gap-2 text-sm text-slate-700">
                   <Check size={16} className="text-orange-600 shrink-0 mt-0.5" /> {f}
                 </li>
@@ -89,7 +102,11 @@ const GamedayPassModal = ({ user, onClose, onContinueManual }) => {
             Unlock Gameday Pass &mdash; $4.99/yr
           </button>
 
-          {onContinueManual && (
+          {intent === 'roster' ? (
+            <button type="button" onClick={onClose} className="w-full py-3 text-slate-600 font-bold text-sm rounded-2xl border-2 border-slate-200 active:bg-slate-50">
+              Keep a single player
+            </button>
+          ) : onContinueManual && (
             <button type="button" onClick={onContinueManual} className="w-full py-3 text-slate-600 font-bold text-sm rounded-2xl border-2 border-slate-200 active:bg-slate-50">
               Continue with free Manual Entry
             </button>
