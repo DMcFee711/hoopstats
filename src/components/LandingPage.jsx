@@ -4,6 +4,9 @@ import { Check, ChevronDown } from 'lucide-react';
 const primaryBtn =
   'inline-flex items-center justify-center text-center bg-orange-600 text-white font-bold shadow-md hover:bg-orange-700 active:scale-[0.98] transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
 
+const secondaryBtn =
+  'inline-flex items-center justify-center text-center border border-slate-300 bg-white text-slate-800 font-bold hover:bg-slate-50 active:scale-[0.98] transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
+
 const FEATURES = [
   ['Log every game in detail.', 'Record points, free throws, 2-pointers and 3-pointers (makes and misses), plus rebounds, assists, steals, blocks, turnovers, fouls, the opponent and win or loss.'],
   ['Seasons and a Career view.', 'Keep each season separate, then switch to Career to see everything together.'],
@@ -59,9 +62,14 @@ const LandingPage = ({ onStart }) => {
             <img src="/favicon.svg" alt="" width="28" height="28" className="h-7 w-7 shrink-0" />
             <span className="truncate">Hoop<span className="text-orange-600">Stats</span></span>
           </a>
-          <StartButton onStart={onStart} className="shrink-0 rounded-xl px-4 py-2.5 text-sm shadow-sm">
-            Start free
-          </StartButton>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={onStart} className={`${secondaryBtn} rounded-xl px-3 py-2.5 text-sm sm:px-4`}>
+              Log in
+            </button>
+            <StartButton onStart={onStart} className="rounded-xl px-3 py-2.5 text-sm shadow-sm sm:px-4">
+              Start free
+            </StartButton>
+          </div>
         </div>
       </header>
 
@@ -90,6 +98,12 @@ const LandingPage = ({ onStart }) => {
             </StartButton>
             <p className="text-center text-xs text-slate-500 sm:text-left">
               Sign in with Google or email. Free to start, no app to download.
+            </p>
+            <p className="text-center text-xs text-slate-600 sm:text-left">
+              Already have an account?{' '}
+              <button type="button" onClick={onStart} className="font-bold text-orange-700 underline hover:text-orange-800">
+                Log in
+              </button>
             </p>
             <a
               href="#how-it-works"
