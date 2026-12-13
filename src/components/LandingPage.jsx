@@ -38,6 +38,60 @@ const STEPS = [
   ['Share with family and coaches', 'Send a read-only link to grandparents, the other parent or a coach. They can view the stats, and only you can change them.'],
 ];
 
+// Cropped phone captures are 375×844 (about 2× the hero frame).
+const SCREEN_W = 375;
+const SCREEN_H = 844;
+
+const SHOTS = {
+  dashboard: {
+    src: '/screenshots/season-dashboard.webp',
+    alt: 'HoopStats season dashboard showing games, points, rebounds, assists and shooting percentages',
+    width: SCREEN_W,
+    height: SCREEN_H,
+  },
+  quickTap: {
+    src: '/screenshots/quick-tap.webp',
+    alt: 'Quick Tap live stat entry during a game',
+    width: SCREEN_W,
+    height: SCREEN_H,
+  },
+  shared: {
+    src: '/screenshots/shared-view.webp',
+    alt: 'Read-only shared stats view for family and coaches',
+    width: SCREEN_W,
+    height: SCREEN_H,
+  },
+};
+
+const STEP_SHOTS = [SHOTS.quickTap, SHOTS.dashboard, SHOTS.shared];
+
+function PhoneFrame({ src, alt, width, height, priority = false, compact = false }) {
+  return (
+    <div
+      className={
+        compact
+          ? 'mx-auto w-[8.25rem] max-w-full shrink-0 overflow-hidden rounded-[1.35rem] bg-slate-900 p-1 shadow-[0_12px_28px_-16px_rgba(15,23,42,0.55)] ring-1 ring-slate-900/20 md:w-[10rem] md:rounded-[1.55rem] md:p-1.5'
+          : 'mx-auto w-[12.5rem] max-w-full shrink-0 overflow-hidden rounded-[1.85rem] bg-slate-900 p-1.5 shadow-[0_18px_40px_-18px_rgba(15,23,42,0.45)] ring-1 ring-slate-900/15'
+      }
+    >
+      <img
+        src={src}
+        alt={alt}
+        width={width}
+        height={height}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding={priority ? 'auto' : 'async'}
+        {...(priority ? { fetchPriority: 'high' } : {})}
+        className={
+          compact
+            ? 'block h-auto w-full rounded-[1.05rem] bg-slate-100 md:rounded-[1.2rem]'
+            : 'block h-auto w-full rounded-[1.4rem] bg-slate-100'
+        }
+      />
+    </div>
+  );
+}
+
 function StartButton({ children, onStart, className = '' }) {
   return (
     <button type="button" onClick={onStart} className={`${primaryBtn} ${className}`}>
@@ -77,32 +131,37 @@ const LandingPage = ({ onStart }) => {
       <BrandBanner />
 
       <main>
-        <section className="mx-auto max-w-3xl px-4 pb-4 pt-8 sm:pt-12">
-          <h1 className="text-3xl font-black leading-tight tracking-tight text-slate-900 sm:text-5xl">
-            Track your kid&apos;s basketball stats, free in any browser.
-          </h1>
-          <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg">
-            HoopStats is a simple stat tracker for basketball parents. Log every game, watch season and career averages add up, and share a read-only link with family and coaches. There&apos;s no app to download, and it works on any phone, tablet or computer.
-          </p>
-          <div className="mt-6 flex flex-col items-stretch gap-3 sm:items-start">
-            <StartButton onStart={onStart} className="w-full rounded-2xl px-8 py-4 text-lg sm:w-auto">
-              Start free
-            </StartButton>
-            <p className="text-center text-xs text-slate-500 sm:text-left">
-              Sign in with Google or email. Free to start, no app to download.
-            </p>
-            <p className="text-center text-xs text-slate-600 sm:text-left">
-              Already have an account?{' '}
-              <button type="button" onClick={onStart} className="font-bold text-orange-700 underline hover:text-orange-800">
-                Log in
-              </button>
-            </p>
-            <a
-              href="#how-it-works"
-              className="py-1 text-center text-base font-bold text-orange-700 hover:text-orange-800 sm:text-left"
-            >
-              See how it works ↓
-            </a>
+        <section className="mx-auto w-full max-w-5xl pb-4 pt-8 sm:pt-12 lg:px-4">
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-8 px-4 lg:max-w-none lg:flex-row lg:items-start lg:justify-between lg:gap-12 lg:px-0">
+            <div className="w-full min-w-0 lg:flex-1">
+              <h1 className="text-3xl font-black leading-tight tracking-tight text-slate-900 sm:text-5xl">
+                Track your kid&apos;s basketball stats, free in any browser.
+              </h1>
+              <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg">
+                HoopStats is a simple stat tracker for basketball parents. Log every game, watch season and career averages add up, and share a read-only link with family and coaches. There&apos;s no app to download, and it works on any phone, tablet or computer.
+              </p>
+              <div className="mt-6 flex flex-col items-stretch gap-3 sm:items-start">
+                <StartButton onStart={onStart} className="w-full rounded-2xl px-8 py-4 text-lg sm:w-auto">
+                  Start free
+                </StartButton>
+                <p className="text-center text-xs text-slate-500 sm:text-left">
+                  Sign in with Google or email. Free to start, no app to download.
+                </p>
+                <p className="text-center text-xs text-slate-600 sm:text-left">
+                  Already have an account?{' '}
+                  <button type="button" onClick={onStart} className="font-bold text-orange-700 underline hover:text-orange-800">
+                    Log in
+                  </button>
+                </p>
+                <a
+                  href="#how-it-works"
+                  className="py-1 text-center text-base font-bold text-orange-700 hover:text-orange-800 sm:text-left"
+                >
+                  See how it works ↓
+                </a>
+              </div>
+            </div>
+            <PhoneFrame {...SHOTS.dashboard} priority />
           </div>
         </section>
 
@@ -110,12 +169,15 @@ const LandingPage = ({ onStart }) => {
           <h2 className="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">How it works</h2>
           <ol className="mt-6 grid gap-4 sm:grid-cols-3">
             {STEPS.map(([title, body], index) => (
-              <li key={title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <li key={title} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-full bg-orange-600 text-sm font-black text-white">
                   {index + 1}
                 </div>
                 <h3 className="text-lg font-bold text-slate-900">{title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">{body}</p>
+                <div className="mt-5 flex flex-1 items-end justify-center">
+                  <PhoneFrame {...STEP_SHOTS[index]} compact />
+                </div>
               </li>
             ))}
           </ol>
