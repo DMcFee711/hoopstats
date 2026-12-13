@@ -16,7 +16,7 @@ import {
 import {
   Plus, Trash2, Activity, Download, Upload,
   ChevronDown, ChevronUp, Target, Loader2, Edit2, Check,
-  Video, LogOut, Layout, Pencil, Share2, Link as LinkIcon, Printer
+  Video, LogOut, Layout, Pencil, Share2, Link as LinkIcon, Printer, Zap
 } from 'lucide-react';
 
 import { getFirebase } from './lib/firebase';
@@ -26,6 +26,10 @@ import LoginScreen from './components/LoginScreen';
 import ErrorBoundary from './components/ErrorBoundary';
 import AddEditGame from './components/AddEditGame';
 import Toast from './components/Toast';
+import GamedayPassModal from './components/GamedayPassModal';
+import LegalPages from './components/LegalPages';
+import { hasActiveGamedayPass, openBillingPortal, OWNER_UIDS } from './lib/billing';
+import { getLegalPath } from './lib/legalPath';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
 
@@ -57,6 +61,9 @@ const BasketballTrackerContent = () => {
   const [historyStack, setHistoryStack] = useState([]);
 
   const [toast, setToast] = useState(null);
+  const [billingDoc, setBillingDoc] = useState(null);
+  const [isPassModalOpen, setIsPassModalOpen] = useState(false);
+  const [portalLoading, setPortalLoading] = useState(false);
   const [videoUrlError, setVideoUrlError] = useState('');
 
   const fb = useRef({ auth: null, db: null });
@@ -142,6 +149,49 @@ const BasketballTrackerContent = () => {
     return () => unsubscribe();
   }, [user, sharedUid]);
 
+  // Gameday Pass status (written only by the Stripe webhook; read-only for clients).
+  useEffect(() => {
+    if (!user || !fb.current.db) return;
+    const ref = doc(fb.current.db, 'users', user.uid, 'billing', 'gameday');
+    const unsubscribe = onSnapshot(
+      ref,
+      (snap) => setBillingDoc(snap.exists() ? snap.data() : null),
+      (err) => {
+        // Missing doc is not an error; a permission error (rules not deployed yet) just means "no pass".
+        console.warn('Billing sync unavailable', err?.code || err);
+        setBillingDoc(null);
+      }
+    );
+    return () => unsubscribe();
+  }, [user]);
+
+  // Handle return from Stripe Checkout (?gameday=success | canceled).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('gameday');
+    if (!result) return;
+    if (result === 'success') showToast('Thanks! Your Gameday Pass is being activated. Quick Tap unlocks in a moment.', 'success');
+    else if (result === 'canceled') showToast('Checkout canceled. You have not been charged.', 'info');
+    params.delete('gameday');
+    params.delete('session_id');
+    const qs = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+  }, []);
+
+  const hasGamedayAccess = hasActiveGamedayPass(user?.uid, billingDoc);
+
+  const handleManagePass = async () => {
+    if (!user || portalLoading) return;
+    setPortalLoading(true);
+    try {
+      await openBillingPortal(user);
+    } catch (err) {
+      console.error('Portal failed', err);
+      showToast(err?.message || 'Could not open the billing portal. Please try again.');
+      setPortalLoading(false);
+    }
+  };
+
   const handleLogin = async () => {
     if (!fb.current.auth) return;
     setLoginLoading(true);
@@ -150,7 +200,9 @@ const BasketballTrackerContent = () => {
       await signInWithPopup(fb.current.auth, provider);
     } catch (error) {
       console.error('Login Failed', error);
-      if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
+      if (error?.code === 'auth/unauthorized-domain') {
+        showToast("Sign-in isn't enabled on this preview domain. Please use gethoopstats.app.");
+      } else if (error?.code !== 'auth/popup-closed-by-user' && error?.code !== 'auth/cancelled-popup-request') {
         showToast('Sign-in failed. Please allow pop-ups for this site and try again.');
       }
     }
@@ -268,8 +320,19 @@ const BasketballTrackerContent = () => {
     setEditingGame(null);
     setFormData({ ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] });
     setHistoryStack([]);
-    setEntryMode('live');
+    setEntryMode(hasGamedayAccess ? 'live' : 'manual');
     setVideoUrlError('');
+    if (hasGamedayAccess) {
+      setIsModalOpen(true);
+    } else {
+      // Quick Tap needs the Gameday Pass; offer it, with a free Manual Entry fallback.
+      setIsPassModalOpen(true);
+    }
+  };
+
+  const continueWithManualEntry = () => {
+    setIsPassModalOpen(false);
+    setEntryMode('manual');
     setIsModalOpen(true);
   };
 
@@ -483,6 +546,8 @@ const BasketballTrackerContent = () => {
         onSetEntryMode={setEntryMode}
         onIncrementStat={incrementStat}
         onUndo={undoLast}
+        hasGamedayAccess={hasGamedayAccess}
+        user={user}
       />
       </>
     );
@@ -553,6 +618,15 @@ const BasketballTrackerContent = () => {
                 <button onClick={exportCSV} className="hidden sm:flex items-center gap-2 px-3 py-2 bg-slate-100 rounded-lg text-sm font-bold"><Download size={16} /> Export</button>
                 <button onClick={openNewGame} className="hidden sm:flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95"><Plus size={16} /> Add</button>
                 <div className="h-6 w-px bg-slate-200 hidden sm:block" />
+                {billingDoc?.stripeCustomerId ? (
+                  <button onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold disabled:opacity-60" title="Manage your Gameday Pass subscription">
+                    {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Manage Pass
+                  </button>
+                ) : OWNER_UIDS.has(user?.uid) ? (
+                  <span className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
+                ) : (
+                  <button onClick={() => setIsPassModalOpen(true)} className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
+                )}
                 <button onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share"><Share2 size={18} /></button>
                 <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out"><LogOut size={18} /></button>
               </>
@@ -708,15 +782,24 @@ const BasketballTrackerContent = () => {
         </div>
       )}
 
-      <div className="text-center text-[10px] text-gray-300 pb-4">v30.1 - Popup login restored</div>
+      {isPassModalOpen && !isReadOnly && (
+        <GamedayPassModal user={user} onClose={() => setIsPassModalOpen(false)} onContinueManual={continueWithManualEntry} />
+      )}
+
+      <div className="text-center text-[10px] text-gray-300 pb-4">
+        <a href="/privacy" className="hover:underline">Privacy</a> &middot; <a href="/terms" className="hover:underline">Terms</a>
+      </div>
     </div>
   );
 };
 
-const App = () => (
-  <ErrorBoundary>
-    <BasketballTrackerContent />
-  </ErrorBoundary>
-);
+const App = () => {
+  const legalPath = getLegalPath(window.location.pathname);
+  return (
+    <ErrorBoundary>
+      {legalPath ? <LegalPages path={legalPath} /> : <BasketballTrackerContent />}
+    </ErrorBoundary>
+  );
+};
 
 export default App;

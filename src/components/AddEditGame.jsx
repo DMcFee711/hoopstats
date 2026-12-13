@@ -1,5 +1,6 @@
-import React from 'react';
-import { Undo2, ArrowLeft } from 'lucide-react';
+import React, { useState } from 'react';
+import { Undo2, ArrowLeft, Lock } from 'lucide-react';
+import GamedayPassModal from './GamedayPassModal';
 
 /**
  * Full-screen Add / Edit Game view.
@@ -17,7 +18,13 @@ const AddEditGame = ({
   onSetEntryMode,
   onIncrementStat,
   onUndo,
+  hasGamedayAccess = false,
+  user = null,
 }) => {
+  const [isPassModalOpen, setIsPassModalOpen] = useState(false);
+  // Quick Tap is a Gameday Pass feature; without access always fall back to Manual Entry.
+  const mode = entryMode === 'live' && !hasGamedayAccess ? 'manual' : entryMode;
+
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans flex flex-col">
       {/* Sticky Header */}
@@ -72,24 +79,27 @@ const AddEditGame = ({
             type="button"
             onClick={() => onSetEntryMode('manual')}
             className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${
-              entryMode === 'manual' ? 'bg-white text-slate-800 shadow' : 'text-slate-500'
+              mode === 'manual' ? 'bg-white text-slate-800 shadow' : 'text-slate-500'
             }`}
           >
             Manual Entry
           </button>
           <button
             type="button"
-            onClick={() => onSetEntryMode('live')}
-            className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all ${
-              entryMode === 'live' ? 'bg-orange-600 text-white shadow' : 'text-slate-500'
+            onClick={() => (hasGamedayAccess ? onSetEntryMode('live') : setIsPassModalOpen(true))}
+            className={`flex-1 py-3 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
+              mode === 'live' ? 'bg-orange-600 text-white shadow' : 'text-slate-500'
             }`}
           >
             Quick Tap
+            {!hasGamedayAccess && (
+              <span className="inline-flex items-center gap-0.5 text-[9px] font-black bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full"><Lock size={9} /> PRO</span>
+            )}
           </button>
         </div>
 
         {/* Quick Tap Mode */}
-        {entryMode === 'live' && (
+        {mode === 'live' && (
           <div className="space-y-5">
             <div className="bg-orange-50 border border-orange-100 rounded-2xl p-4 flex items-center justify-between">
               <div className="text-sm font-bold text-orange-800">Live Points</div>
@@ -178,7 +188,7 @@ const AddEditGame = ({
         )}
 
         {/* Manual Mode */}
-        {entryMode === 'manual' && (
+        {mode === 'manual' && (
           <div className="space-y-4">
             <div className="bg-slate-50 p-4 rounded-2xl space-y-3">
               <div className="flex justify-between items-center">
@@ -245,6 +255,8 @@ const AddEditGame = ({
           Save Game
         </button>
       </form>
+
+      {isPassModalOpen && <GamedayPassModal user={user} onClose={() => setIsPassModalOpen(false)} />}
     </div>
   );
 };
