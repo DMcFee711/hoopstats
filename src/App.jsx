@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import {
   signInWithPopup,
   GoogleAuthProvider,
@@ -22,7 +23,7 @@ import {
 
 import { getFirebase } from './lib/firebase';
 import { recalculateDerived, computeSeasonStats, INITIAL_FORM_STATE } from './lib/stats';
-import { printGameSheet } from './lib/printSheet';
+import { copyText } from './lib/clipboard';
 import LoginScreen from './components/LoginScreen';
 import LandingPage from './components/LandingPage';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -30,7 +31,7 @@ import AddEditGame from './components/AddEditGame';
 import Toast from './components/Toast';
 import GamedayPassModal from './components/GamedayPassModal';
 import LegalPages from './components/LegalPages';
-import { hasActiveGamedayPass, openBillingPortal, OWNER_UIDS } from './lib/billing';
+import { hasActiveGamedayPass, openBillingPortal } from './lib/billing';
 import {
   LEGACY_PLAYER_ID,
   ONE_PLAYER_PER_GAME,
@@ -49,6 +50,30 @@ import { applySeo, SIGNED_IN_HINT_KEY } from './lib/seo';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
 import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
+import BrandBanner from './components/BrandBanner';
+import GameSheetView from './components/GameSheetView';
+import ShareLinkDialog from './components/ShareLinkDialog';
+
+const FORM_FIELDS = Object.keys(INITIAL_FORM_STATE);
+
+/** Stable comparison of the add/edit form, ignoring ids the editor does not show. */
+function formSnapshot(data) {
+  const snap = {};
+  for (const key of FORM_FIELDS) {
+    const value = data?.[key];
+    snap[key] = typeof INITIAL_FORM_STATE[key] === 'number' ? (Number(value) || 0) : (value ?? '');
+  }
+  return JSON.stringify(snap);
+}
+
+function StatCard({ label, value, accent }) {
+  return (
+    <div className={`rounded-xl border-l-4 bg-white px-3 py-2 shadow-sm md:rounded-2xl md:p-3.5 ${accent}`}>
+      <div className="text-[10px] font-bold uppercase leading-none text-gray-400">{label}</div>
+      <div className="mt-1 text-xl font-bold leading-none md:text-2xl">{value}</div>
+    </div>
+  );
+}
 
 function readSharedUid() {
   if (typeof window === 'undefined') return null;
@@ -78,7 +103,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const [isReadOnly, setIsReadOnly] = useState(Boolean(initialSharedUid));
 
   const [allGames, setAllGames] = useState(() => previewBoot?.games ?? []);
-  const [dataLoading, setDataLoading] = useState(Boolean(initialSharedUid));
+  const [dataLoading, setDataLoading] = useState(() => Boolean(initialSharedUid) && !previewMode);
 
   const [seasons, setSeasons] = useState(() => previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }]);
   const [activeSeasonId, setActiveSeasonId] = useState(() => previewBoot?.legacyActiveSeasonId ?? 'default');
@@ -103,13 +128,18 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
   const [toast, setToast] = useState(null);
   const [billingDoc, setBillingDoc] = useState(() => previewBoot?.billingDoc ?? null);
+  const [dbReady, setDbReady] = useState(false);
   const [isPassModalOpen, setIsPassModalOpen] = useState(false);
   const [passIntent, setPassIntent] = useState('quicktap');
   const [isAddPlayerOpen, setIsAddPlayerOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [discardGameOpen, setDiscardGameOpen] = useState(false);
+  const [shareState, setShareState] = useState(null);
   const [portalLoading, setPortalLoading] = useState(false);
   const [videoUrlError, setVideoUrlError] = useState('');
 
   const fb = useRef({ auth: null, db: null });
+  const formBaselineRef = useRef(formSnapshot(INITIAL_FORM_STATE));
   const fileInputRef = useRef(null);
   const toastTimer = useRef(null);
   const activePlayerIdRef = useRef(LEGACY_PLAYER_ID);
@@ -140,6 +170,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       try {
         const { auth, db } = getFirebase();
         fb.current = { auth, db };
+        setDbReady(true);
 
         const queryParams = new URLSearchParams(window.location.search);
         const uidFromUrl = queryParams.get('uid');
@@ -278,9 +309,16 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }, [user, sharedUid, previewMode]);
 
   // Gameday Pass status (written only by the Stripe webhook; read-only for clients).
+  // Re-subscribe when auth or Firebase init settles. dbReady covers the case
+  // where the signed-in user is known before the Firestore handle exists, so
+  // the header cannot stay on the upgrade button after sign-in.
   useEffect(() => {
     if (previewMode) return undefined;
-    if (!user || !fb.current.db) return undefined;
+    if (!user) {
+      setBillingDoc(null);
+      return undefined;
+    }
+    if (!dbReady || !fb.current.db) return undefined;
     let unsubscribe = () => {};
     try {
     const ref = doc(fb.current.db, 'users', user.uid, 'billing', 'gameday');
@@ -298,7 +336,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       setBillingDoc(null);
     }
     return () => unsubscribe();
-  }, [user, previewMode]);
+  }, [user, previewMode, dbReady]);
 
   // Restore the owner's last selected extra player once that player's doc has loaded.
   // Share links stay on the original player so existing ?uid= links keep the same stats.
@@ -383,19 +421,53 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     }
   };
 
-  const copyShareLink = () => {
-    if (previewMode) {
-      showToast('Share links are available on a signed-in account.', 'info');
-      return;
+  const sharePayload = (link) => ({
+    title: 'HoopStats',
+    text: 'View these basketball stats',
+    url: link,
+  });
+
+  const nativeShareAvailable = (link) => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+    if (!window.matchMedia('(max-width: 639px)').matches) return false;
+    const payload = sharePayload(link);
+    if (typeof navigator.canShare === 'function') {
+      try {
+        if (!navigator.canShare(payload)) return false;
+      } catch {
+        return false;
+      }
     }
+    return true;
+  };
+
+  const openShare = async () => {
     if (!user) return;
     const link = `${window.location.origin}?uid=${user.uid}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(link)
-        .then(() => showToast('Share link copied! Anyone with this link can view your stats.', 'success'))
-        .catch(() => showToast(`Copy this share link: ${link}`, 'info'));
-    } else {
-      showToast(`Copy this share link: ${link}`, 'info');
+    const native = nativeShareAvailable(link);
+    setShareState({
+      link,
+      native,
+      note: previewMode ? 'Share links are available on a signed-in account. This sample link is not a live profile.' : '',
+    });
+    if (!native) return;
+    try {
+      await navigator.share(sharePayload(link));
+    } catch (err) {
+      if (!err || err.name === 'AbortError' || err.name === 'NotAllowedError') return;
+      const ok = await copyText(link);
+      if (ok) showToast('Share link copied.', 'success');
+    }
+  };
+
+  const shareFromSheet = async () => {
+    if (!shareState?.link || typeof navigator.share !== 'function') return;
+    try {
+      await navigator.share(sharePayload(shareState.link));
+    } catch (err) {
+      if (!err || err.name === 'AbortError' || err.name === 'NotAllowedError') return;
+      const ok = await copyText(shareState.link);
+      if (ok) showToast('Share link copied.', 'success');
     }
   };
 
@@ -669,9 +741,12 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   };
 
   const openNewGame = () => {
+    const next = { ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] };
     setEditingGame(null);
-    setFormData({ ...INITIAL_FORM_STATE, date: new Date().toISOString().split('T')[0] });
+    setFormData(next);
+    formBaselineRef.current = formSnapshot(next);
     setHistoryStack([]);
+    setDiscardGameOpen(false);
     setEntryMode(hasGamedayAccess ? 'live' : 'manual');
     setVideoUrlError('');
     if (hasGamedayAccess) {
@@ -773,9 +848,26 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     if (!d.fg2miss) d.fg2miss = Math.max(0, (d.fg2a || 0) - (d.fg2m || 0));
     if (!d.fg3miss) d.fg3miss = Math.max(0, (d.fg3a || 0) - (d.fg3m || 0));
     setFormData(d);
+    formBaselineRef.current = formSnapshot(d);
     setHistoryStack([]);
+    setDiscardGameOpen(false);
     setEntryMode('manual');
     setIsModalOpen(true);
+  };
+
+  const leaveGameEditor = () => {
+    setDiscardGameOpen(false);
+    setIsModalOpen(false);
+    setHistoryStack([]);
+  };
+
+  const requestLeaveGame = () => {
+    const dirty = formSnapshot(formData) !== formBaselineRef.current || historyStack.length > 0;
+    if (!dirty) {
+      leaveGameEditor();
+      return;
+    }
+    setDiscardGameOpen(true);
   };
 
   const handleFileUpload = async (event) => {
@@ -854,7 +946,12 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   };
 
   const handlePrint = () => {
-    if (!printGameSheet()) showToast('Allow pop-ups for this site to print the game sheet.');
+    flushSync(() => setIsPrintOpen(true));
+    try {
+      window.print();
+    } catch {
+      showToast('Tap Print on the game sheet if the dialog did not open.');
+    }
   };
 
   const triggerImport = () => { if (fileInputRef.current) fileInputRef.current.click(); };
@@ -935,7 +1032,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         formData={formData}
         entryMode={entryMode}
         historyStack={historyStack}
-        onBack={() => setIsModalOpen(false)}
+        onBack={requestLeaveGame}
         onSave={saveGame}
         onInput={handleInput}
         onSetEntryMode={setEntryMode}
@@ -945,9 +1042,32 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         user={user}
         trackedPlayerName={activePlayerName}
       />
+      {discardGameOpen && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="discard-game-title">
+          <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
+            <h3 id="discard-game-title" className="font-bold text-lg">Discard this game?</h3>
+            <p className="text-gray-600 my-4 text-sm">Your unsaved stats will be lost.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDiscardGameOpen(false)} className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl">Cancel</button>
+              <button type="button" onClick={leaveGameEditor} className="px-5 py-2.5 bg-red-600 text-white rounded-xl font-bold">Discard</button>
+            </div>
+          </div>
+        </div>
+      )}
       </>
     );
   }
+
+  if (isPrintOpen) {
+    return (
+      <GameSheetView
+        onClose={() => setIsPrintOpen(false)}
+        onPrint={() => window.print()}
+      />
+    );
+  }
+
+  const sharedLoading = isReadOnly && dataLoading;
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
@@ -961,22 +1081,17 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       )}
 
       {isReadOnly && (
-        <div className="bg-orange-600 text-white text-center py-2 text-sm font-bold flex items-center justify-center gap-2">
-          <LinkIcon size={14} /> Viewing Shared Profile (Read Only)
-          <a href="/" className="ml-4 underline text-white/80 font-normal">Create Your Own</a>
+        <div className="bg-orange-600 text-white">
+          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 whitespace-nowrap px-3 py-2 text-sm font-semibold">
+            <LinkIcon size={14} className="shrink-0" aria-hidden="true" />
+            <span>Read-only view</span>
+            <span className="text-white/70" aria-hidden="true">·</span>
+            <a href="/" className="font-medium underline decoration-white/50 underline-offset-2">Create your own</a>
+          </div>
         </div>
       )}
 
-      <picture className="block w-full bg-black">
-        <source media="(min-width: 640px)" srcSet="/banner-wide.jpg" />
-        <img
-          src="/banner.jpg"
-          alt="HoopStats — Track Your Game. Own Your Stats."
-          width={1760}
-          height={576}
-          className="block h-auto w-full sm:h-40 sm:max-h-40 sm:object-cover sm:object-center"
-        />
-      </picture>
+      <BrandBanner />
 
       <header className="bg-white shadow-sm sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 flex flex-col gap-2.5 xl:flex-row xl:items-start xl:justify-between xl:gap-4">
@@ -984,7 +1099,12 @@ const BasketballTrackerContent = ({ authHint = false }) => {
             <div className="flex items-end justify-between gap-3 w-full sm:w-auto">
               <div className="min-w-0">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">Player</div>
-                {isEditingName && !isReadOnly ? (
+                {sharedLoading ? (
+                  <div className="flex min-h-10 items-center gap-2 text-slate-500" role="status" aria-live="polite">
+                    <Loader2 className="animate-spin" size={18} />
+                    <span className="text-sm font-semibold">Loading profile…</span>
+                  </div>
+                ) : isEditingName && !isReadOnly ? (
                   <div className="flex items-center gap-2">
                     <input id="player-name" aria-label="Player" autoFocus className="font-bold text-lg w-32 border-b-2 border-orange-500 outline-none" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} onBlur={saveSharedName} />
                     <button type="button" onClick={saveSharedName} className="bg-green-100 text-green-700 p-1 rounded-full" aria-label="Save player name"><Check size={16} /></button>
@@ -1004,7 +1124,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           </div>
 
           <div className="flex flex-wrap items-end gap-2 w-full xl:w-auto">
-            <div className="flex w-full items-end gap-1 sm:w-auto sm:gap-2">
+            {sharedLoading ? null : (
+            <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-end sm:gap-2">
               <LabeledSelect
                 id="player-switcher"
                 label="Players"
@@ -1041,6 +1162,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                 showDelete={activeSeasonId !== 'all_time'}
               />
             </div>
+            )}
 
             {!isReadOnly && (
               <div className="flex flex-wrap items-center gap-1.5 xl:gap-2">
@@ -1050,16 +1172,20 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                 <button type="button" onClick={exportCSV} className="hidden sm:flex items-center gap-1.5 px-2 py-2 bg-slate-100 rounded-lg text-sm font-bold whitespace-nowrap"><Download size={16} /> Export</button>
                 <button type="button" onClick={openNewGame} className="hidden sm:flex items-center gap-1.5 px-2.5 py-2 bg-orange-600 text-white rounded-lg text-sm font-bold shadow-md active:scale-95 whitespace-nowrap"><Plus size={16} /> Add Game</button>
                 <div className="h-6 w-px bg-slate-200 hidden xl:block" />
-                {billingDoc?.stripeCustomerId ? (
-                  <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Manage your Gameday Pass subscription">
-                    {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Manage Pass
-                  </button>
-                ) : (OWNER_UIDS.has(user?.uid) || (previewMode && hasGamedayAccess)) ? (
-                  <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Complimentary Gameday access"><Zap size={14} /> Gameday</span>
+                {hasGamedayAccess ? (
+                  billingDoc?.stripeCustomerId ? (
+                    <button type="button" onClick={handleManagePass} disabled={portalLoading} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap disabled:opacity-60" title="Gameday Pass is active. Manage your subscription.">
+                      {portalLoading ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />} Gameday Pass ✓ Active
+                    </button>
+                  ) : (
+                    <span className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Gameday Pass is active">
+                      <Zap size={14} /> Gameday Pass ✓ Active
+                    </span>
+                  )
                 ) : (
                   <button type="button" onClick={() => { setPassIntent('quicktap'); setIsPassModalOpen(true); }} className="flex items-center gap-1.5 px-2 py-2 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap" title="Unlock Quick Tap live tracking"><Zap size={14} /> Gameday Pass</button>
                 )}
-                <button type="button" onClick={copyShareLink} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share" aria-label="Share"><Share2 size={18} /></button>
+                <button type="button" onClick={openShare} className="p-2 text-slate-400 hover:text-orange-500 hover:bg-orange-50 rounded-lg" title="Share" aria-label="Share"><Share2 size={18} /></button>
                 <button type="button" onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Sign Out" aria-label="Sign Out"><LogOut size={18} /></button>
               </div>
             )}
@@ -1070,7 +1196,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-5 space-y-5">
+      <main className="max-w-7xl mx-auto px-3 py-3 space-y-3 md:px-4 md:py-5 md:space-y-5">
         {!isReadOnly && (
           <div className="sm:hidden grid grid-cols-3 gap-2">
             <button onClick={triggerImport} className="flex items-center justify-center gap-2 px-3 py-2.5 bg-blue-50 text-blue-700 border border-blue-100 rounded-xl text-xs font-bold"><Upload size={14} /> Import</button>
@@ -1081,32 +1207,29 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         {!isReadOnly && (
           <div className="sm:hidden flex gap-2">
             <button type="button" onClick={handlePrint} className="flex flex-1 items-center justify-center gap-1.5 px-2 py-2.5 bg-slate-50 text-slate-600 border border-slate-100 rounded-xl text-xs font-bold whitespace-nowrap" title="Print Game Sheet" aria-label="Print Game Sheet"><Printer size={14} /> Print Game Sheet</button>
-            <button type="button" onClick={copyShareLink} className="flex shrink-0 items-center justify-center gap-1.5 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold whitespace-nowrap"><Share2 size={14} /> Share</button>
+            <button type="button" onClick={openShare} className="flex shrink-0 items-center justify-center gap-1.5 px-3 py-2.5 bg-orange-50 text-orange-700 border border-orange-100 rounded-xl text-xs font-bold whitespace-nowrap"><Share2 size={14} /> Share</button>
           </div>
         )}
 
         {dataLoading ? (
           <div className="text-center py-10"><Loader2 className="animate-spin mx-auto text-orange-500" /></div>
         ) : stats ? (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-slate-500">
-              <div className="text-[10px] font-bold text-gray-400 uppercase">Games</div>
-              <div className="text-2xl font-bold">{currentSeasonGames.length} <span className="text-xs text-gray-400 font-normal">({stats.record})</span></div>
-            </div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-orange-500"><div className="text-[10px] font-bold text-gray-400 uppercase">PPG</div><div className="text-2xl font-bold">{stats.avgs.ppg}</div></div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-blue-500"><div className="text-[10px] font-bold text-gray-400 uppercase">RPG</div><div className="text-2xl font-bold">{stats.avgs.rpg}</div></div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-green-500"><div className="text-[10px] font-bold text-gray-400 uppercase">APG</div><div className="text-2xl font-bold">{stats.avgs.apg}</div></div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-purple-500"><div className="text-[10px] font-bold text-gray-400 uppercase">Steals</div><div className="text-2xl font-bold">{stats.avgs.spg}</div></div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-red-400"><div className="text-[10px] font-bold text-gray-400 uppercase">Turnovers</div><div className="text-2xl font-bold">{stats.avgs.topg}</div></div>
-            <div className="bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-yellow-500"><div className="text-[10px] font-bold text-gray-400 uppercase">Fouls</div><div className="text-2xl font-bold">{stats.avgs.pfpg}</div></div>
-            <div className="col-span-2 md:col-span-1 bg-white p-3.5 rounded-2xl shadow-sm border-l-4 border-red-600 flex flex-col justify-center">
-              <div className="flex items-center gap-2 mb-1 text-red-600"><Target size={12} /><span className="text-[10px] font-bold uppercase">Shooting</span></div>
-              <div className="grid grid-cols-3 gap-2 text-center divide-x">
-                <div><div className="text-lg font-bold">{stats.avgs.ftPct}%</div><div className="text-[9px] uppercase text-gray-400">FT</div></div>
-                <div><div className="text-lg font-bold">{stats.avgs.fg2Pct}%</div><div className="text-[9px] uppercase text-gray-400">2PT</div></div>
-                <div><div className="text-lg font-bold">{stats.avgs.fg3Pct}%</div><div className="text-[9px] uppercase text-gray-400">3PT</div></div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+            <StatCard label="Games" accent="border-slate-500" value={<><span>{currentSeasonGames.length}</span> <span className="text-xs font-normal text-gray-400">({stats.record})</span></>} />
+            <StatCard label="PPG" accent="border-orange-500" value={stats.avgs.ppg} />
+            <StatCard label="RPG" accent="border-blue-500" value={stats.avgs.rpg} />
+            <StatCard label="APG" accent="border-green-500" value={stats.avgs.apg} />
+            <div className="col-span-2 flex flex-col justify-center rounded-xl border-l-4 border-red-600 bg-white px-3 py-2 shadow-sm md:col-span-1 md:rounded-2xl md:p-3.5">
+              <div className="mb-0.5 flex items-center gap-1.5 text-red-600"><Target size={12} /><span className="text-[10px] font-bold uppercase">Shooting</span></div>
+              <div className="grid grid-cols-3 divide-x text-center">
+                <div><div className="text-base font-bold leading-none md:text-lg">{stats.avgs.ftPct}%</div><div className="mt-0.5 text-[9px] uppercase text-gray-400">FT</div></div>
+                <div><div className="text-base font-bold leading-none md:text-lg">{stats.avgs.fg2Pct}%</div><div className="mt-0.5 text-[9px] uppercase text-gray-400">2PT</div></div>
+                <div><div className="text-base font-bold leading-none md:text-lg">{stats.avgs.fg3Pct}%</div><div className="mt-0.5 text-[9px] uppercase text-gray-400">3PT</div></div>
               </div>
             </div>
+            <StatCard label="Steals" accent="border-purple-500" value={stats.avgs.spg} />
+            <StatCard label="Turnovers" accent="border-red-400" value={stats.avgs.topg} />
+            <StatCard label="Fouls" accent="border-yellow-500" value={stats.avgs.pfpg} />
           </div>
         ) : (
           <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-2xl">
@@ -1171,7 +1294,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                   <td className="px-3 py-3.5 text-xs font-mono text-gray-500">{g.fg3m}-{g.fg3a}</td>
                   <td className="px-3 py-3.5 text-gray-500">{g.oreb}</td>
                   <td className="px-3 py-3.5 text-gray-500">{g.dreb}</td>
-                  <td className="px-3 py-3.5 font-bold text-blue-700 bg-blue-50">{g.reb}</td>
+                  <td className="px-3 py-3.5 text-gray-500">{g.reb}</td>
                   <td className="px-3 py-3.5 text-gray-500">{g.ast}</td>
                   <td className="px-3 py-3.5 text-gray-500">{g.stl}</td>
                   <td className="px-3 py-3.5 text-gray-500">{g.blk}</td>
@@ -1179,7 +1302,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                   <td className="px-3 py-3.5 font-bold text-gray-600">{g.pf}</td>
                   <td className="px-3 py-3.5 text-right flex items-center justify-end gap-2">
                     {safeExternalUrl(g.videoUrl) && <a href={safeExternalUrl(g.videoUrl)} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="text-blue-500 hover:text-blue-700 p-1.5 bg-blue-50 rounded-lg" title="Watch"><Video size={16} /></a>}
-                    {!isReadOnly && <button onClick={(e) => { e.stopPropagation(); setGameToDelete(g.id); }} className="text-gray-300 hover:text-red-500 p-1"><Trash2 size={16} /></button>}
+                    {!isReadOnly && <button type="button" onClick={(e) => { e.stopPropagation(); setGameToDelete(g.id); }} className="rounded-lg p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" title="Delete game" aria-label="Delete game"><Trash2 size={16} /></button>}
                   </td>
                 </tr>
               ))}
@@ -1230,6 +1353,16 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           intent={passIntent}
           onClose={() => setIsPassModalOpen(false)}
           onContinueManual={passIntent === 'roster' ? undefined : continueWithManualEntry}
+        />
+      )}
+
+      {shareState && (
+        <ShareLinkDialog
+          link={shareState.link}
+          note={shareState.note}
+          showNativeShare={shareState.native}
+          onNativeShare={shareFromSheet}
+          onClose={() => setShareState(null)}
         />
       )}
 

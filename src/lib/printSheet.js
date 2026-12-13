@@ -8,21 +8,18 @@ const FOUL_MARKS = [1, 2, 3, 4, 5, 6];
 /**
  * Blank three-game sheet for pen-and-paper tracking.
  * Sized to print on one US Letter page inside standard (about 0.5–0.75in) margins.
- * autoprint is on for the popup; verification can pass false and render the same markup.
+ * The app prints this markup in the same tab. autoprint is only for a standalone document.
  */
-export function buildGameSheetHtml({ autoprint = true } = {}) {
+function sheetInnerHtml() {
   const cards = [0, 1, 2].map(() => renderCard()).join('');
-  const printScript = autoprint
-    ? '<script>window.onload=function(){window.print();}</script>'
-    : '';
+  return `<main class="sheet">
+    ${cards}
+    <p class="footer">Print this sheet to track stats manually during the game.</p>
+  </main>`;
+}
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HoopStats Game Sheet</title>
-  <style>
+function sheetCss() {
+  return `
     /* One US Letter page with three logs. The sheet is about 8.6in tall, so it
        still fits when the print dialog uses roughly 0.5in to 0.75in margins. */
     @page {
@@ -249,19 +246,53 @@ export function buildGameSheetHtml({ autoprint = true } = {}) {
       color: #9ca3af;
     }
 
+    /* On a phone, lay the sheet out at letter width and scale it to the screen.
+       Print resets that so the paper still gets the letter layout. */
+    @media screen and (max-width: 639px) {
+      #hoop-game-sheet {
+        width: 8.5in;
+        zoom: 0.44;
+      }
+    }
+
     @media print {
       html, body, .stat-label, .box-label, .dot {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
+      .sheet-toolbar { display: none !important; }
+      #hoop-game-sheet {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        zoom: 1;
+      }
     }
-  </style>
+  `;
+}
+
+/** CSS and body markup for the in-app print view. */
+export function gameSheetParts() {
+  return { css: sheetCss(), body: sheetInnerHtml() };
+}
+
+export function buildGameSheetHtml({ autoprint = true } = {}) {
+  const { css, body } = gameSheetParts();
+  const printScript = autoprint
+    ? '<script>window.onload=function(){window.print();}</script>'
+    : '';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HoopStats Game Sheet</title>
+  <style>${css}</style>
 </head>
 <body>
-  <main class="sheet">
-    ${cards}
-    <p class="footer">Print this sheet to track stats manually during the game.</p>
-  </main>
+  ${body}
   ${printScript}
 </body>
 </html>`;
@@ -345,12 +376,3 @@ function renderCard() {
     </section>`;
 }
 
-/** Open a printable blank game sheet in a new window. */
-export function printGameSheet() {
-  const w = window.open('', '_blank');
-  if (!w) return false;
-  w.document.open();
-  w.document.write(buildGameSheetHtml());
-  w.document.close();
-  return true;
-}
