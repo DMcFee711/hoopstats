@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import BrandBanner from './BrandBanner';
 
 const primaryBtn =
   'inline-flex items-center justify-center text-center bg-orange-600 text-white font-bold shadow-md hover:bg-orange-700 active:scale-[0.98] transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600';
@@ -73,16 +74,7 @@ const LandingPage = ({ onStart }) => {
         </div>
       </header>
 
-      <picture className="block w-full bg-black">
-        <source media="(min-width: 640px)" srcSet="/banner-wide.jpg" />
-        <img
-          src="/banner.jpg"
-          alt="HoopStats — Track Your Game. Own Your Stats."
-          width={1760}
-          height={576}
-          className="block h-auto w-full sm:h-40 sm:max-h-40 sm:object-cover sm:object-center"
-        />
-      </picture>
+      <BrandBanner />
 
       <main>
         <section className="mx-auto max-w-3xl px-4 pb-4 pt-8 sm:pt-12">

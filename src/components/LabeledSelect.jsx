@@ -21,14 +21,15 @@ const LabeledSelect = ({
   deleteLabel = 'Delete',
   showDelete = false,
 }) => (
-  <div className="min-w-0 sm:flex-none">
+  <div className="min-w-0 w-full sm:w-auto">
     <label htmlFor={id} className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400 leading-none">{label}</label>
     <div className="flex items-center bg-slate-100 rounded-xl p-1 gap-0.5 min-w-0">
       <select
         id={id}
         value={value}
         onChange={onChange}
-        className="min-w-0 max-w-[6.25rem] bg-transparent text-sm font-bold text-slate-700 outline-none px-2 py-1.5 sm:max-w-[11rem]"
+        title={options.find((option) => option.value === value)?.label || label}
+        className="min-w-0 w-full flex-1 bg-transparent text-base font-bold text-slate-700 outline-none px-2 py-1.5 sm:w-auto sm:max-w-[16rem] sm:flex-none sm:text-sm"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value} className={option.bold ? 'font-bold' : undefined}>{option.label}</option>
@@ -41,7 +42,10 @@ const LabeledSelect = ({
             <button type="button" onClick={onRename} className="shrink-0 p-1.5 hover:bg-blue-100 text-slate-400 hover:text-blue-500 rounded-lg" title="Rename" aria-label={renameLabel}><Pencil size={14} /></button>
           )}
           {showDelete && (
-            <button type="button" onClick={onDelete} className="shrink-0 p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg" title="Delete" aria-label={deleteLabel}><Trash2 size={14} /></button>
+            <>
+              <span className="mx-1.5 h-5 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+              <button type="button" onClick={onDelete} className="shrink-0 p-1.5 hover:bg-red-100 text-slate-400 hover:text-red-500 rounded-lg" title="Delete" aria-label={deleteLabel}><Trash2 size={14} /></button>
+            </>
           )}
         </>
       )}
