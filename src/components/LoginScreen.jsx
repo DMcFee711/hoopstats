@@ -27,7 +27,7 @@ const LoginScreen = ({ onLogin, loading }) => (
         Sign in with Google
       </button>
       <p className="text-center text-white/60 text-xs mt-3">
-        Your data is private and saved to your account.
+        Only you can edit your stats. Anyone you share your link with can view them.
       </p>
     </div>
   </div>

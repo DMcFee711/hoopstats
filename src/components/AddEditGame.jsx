@@ -7,6 +7,7 @@ import { Undo2, ArrowLeft } from 'lucide-react';
  */
 const AddEditGame = ({
   editingGame,
+  videoUrlError,
   formData,
   entryMode,
   historyStack,
@@ -231,7 +232,8 @@ const AddEditGame = ({
 
         <div>
           <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">Game Video URL</label>
-          <input type="url" name="videoUrl" value={formData.videoUrl} onChange={onInput} placeholder="https://drive.google.com/..." className="w-full border border-slate-200 rounded-xl p-3 mt-1 text-sm text-blue-600 bg-white" />
+          <input type="url" name="videoUrl" value={formData.videoUrl} onChange={onInput} placeholder="https://drive.google.com/..." aria-invalid={videoUrlError ? 'true' : undefined} aria-describedby={videoUrlError ? 'videoUrl-error' : undefined} className={`w-full border rounded-xl p-3 mt-1 text-sm text-blue-600 bg-white ${videoUrlError ? 'border-red-400' : 'border-slate-200'}`} />
+          {videoUrlError && <p id="videoUrl-error" role="alert" className="text-xs font-bold text-red-600 mt-1">{videoUrlError}</p>}
         </div>
 
         <div>

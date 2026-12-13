@@ -1,6 +1,9 @@
+import { escapeHtml } from './html';
+
 /** Open a printable blank game sheet in a new window. */
 export function printGameSheet() {
   const w = window.open('', '_blank');
+  if (!w) return false; // pop-up blocked
   const html = `
     <html>
     <head>
@@ -47,7 +50,7 @@ export function printGameSheet() {
                   .map(
                     (r) => `
                   <div class="flex items-center py-2 border-b border-dotted border-gray-300">
-                      <div class="w-24 font-bold text-sm">${r.l}</div>
+                      <div class="w-24 font-bold text-sm">${escapeHtml(r.l)}</div>
                       <div class="flex-1 px-2 leading-loose text-green-700">
                          ${Array(15).fill('<div class="circle border-green-600"></div>').join('')}
                       </div>
@@ -67,7 +70,7 @@ export function printGameSheet() {
                   .map(
                     (stat) => `
                  <div class="border border-black h-24 p-1">
-                    <div class="text-[10px] font-bold text-center uppercase bg-gray-100 mb-1">${stat}</div>
+                    <div class="text-[10px] font-bold text-center uppercase bg-gray-100 mb-1">${escapeHtml(stat)}</div>
                  </div>
               `
                   )
@@ -82,7 +85,7 @@ export function printGameSheet() {
                       ${[1, 2, 3, 4, 5, 6]
                         .map(
                           (n) =>
-                            `<div class="w-4 h-4 border border-black text-[9px] text-center leading-3">${n}</div>`
+                            `<div class="w-4 h-4 border border-black text-[9px] text-center leading-3">${escapeHtml(n)}</div>`
                         )
                         .join('')}
                    </div>
@@ -106,4 +109,5 @@ export function printGameSheet() {
   `;
   w.document.write(html);
   w.document.close();
+  return true;
 }

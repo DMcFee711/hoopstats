@@ -1,3 +1,5 @@
+@tailwind base;
+
 /* Reset Vite defaults that break full-width mobile layout */
 *,
 *::before,
@@ -36,3 +38,6 @@ textarea,
 button {
   font-size: 16px;
 }
+
+@tailwind components;
+@tailwind utilities;
