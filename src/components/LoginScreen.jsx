@@ -29,6 +29,11 @@ const LoginScreen = ({ onLogin, loading }) => (
       <p className="text-center text-white/60 text-xs mt-3">
         Only you can edit your stats. Anyone you share your link with can view them.
       </p>
+      <p className="text-center text-white/40 text-[11px] mt-2">
+        <a href="/privacy" className="underline hover:text-white/70">Privacy</a>
+        {' \u00b7 '}
+        <a href="/terms" className="underline hover:text-white/70">Terms</a>
+      </p>
     </div>
   </div>
 );

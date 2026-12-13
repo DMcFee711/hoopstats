@@ -19,6 +19,8 @@ Each user's data lives under `users/{uid}/games/{docId}` in Firestore:
 - `_CONFIG_`: player display name
 - `_SEASONS_`: season list and the active season
 
+Gameday Pass state is stored separately at `users/{uid}/billing/gameday` (read-only to the user, written by the Stripe webhook).
+
 Access is enforced by [`firestore.rules`](./firestore.rules): only the signed-in owner can write their data; anyone with a share link (`/?uid=<uid>`) can read it.
 
 ## Local development
@@ -47,6 +49,23 @@ Firebase web config is read from `VITE_FIREBASE_*` variables (see [`.env.example
 | `VITE_FIREBASE_APP_ID` | Firebase web app ID |
 
 Firebase web config values are not secrets; security comes from the Firestore rules.
+
+### Gameday Pass (server-side variables)
+
+The **Gameday Pass** ($4.99 / year) unlocks Quick Tap live tracking. Everything else stays free. Billing runs through Stripe Checkout and three Vercel Serverless Functions in [`api/`](./api): `create-checkout-session`, `create-portal-session` and `stripe-webhook`. These variables are **server-side secrets**: set them in Vercel (never prefix with `VITE_`, never commit them). Without them the app still works and checkout returns a "Billing is not configured yet" error.
+
+| Variable | Purpose |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Stripe secret API key |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) of the webhook endpoint `/api/stripe-webhook` |
+| `STRIPE_GAMEDAY_PRICE_ID` | Recurring price ID (`price_...`) of the $4.99/year Gameday Pass |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Firebase service account JSON (full JSON or base64) used by the Admin SDK to verify sign-in tokens and write billing state |
+
+Alternatively to `FIREBASE_SERVICE_ACCOUNT_JSON`, set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`.
+
+Stripe webhook events to send to `/api/stripe-webhook`: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`.
+
+Pass state lives at `users/{uid}/billing/gameday`. Clients can read their own document but never write it; only the webhook (Admin SDK) does. Owner accounts listed in `src/lib/billing.js` always have complimentary access.
 
 ## Deployment
 
