@@ -33,7 +33,7 @@ const PASS_POINTS = [
 ];
 
 const STEPS = [
-  ['Log a game', 'Print a game sheet to mark stats courtside, then enter them after the game in less than a minute. Or, with the Gameday Pass, tap stats in live during the game with Quick Tap.'],
+  ['Log a game', 'Print a game sheet to mark stats courtside, then enter them after the game in less than a minute. Or, with the Gameday Pass, tap in stats live during the game with Quick Tap.'],
   ['See how they\'re growing', 'HoopStats works out the averages and shooting percentages for you, for each season and for your player\'s whole career.'],
   ['Share with family and coaches', 'Send a read-only link to grandparents, the other parent or a coach. They can view the stats, and only you can change them.'],
 ];
