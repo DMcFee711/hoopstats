@@ -83,6 +83,33 @@ function readSharedUid() {
   return new URLSearchParams(window.location.search).get('uid');
 }
 
+/** Same screen as Landing "Start free": Google sign-in or email create account. */
+const SIGN_UP_HREF = '/?signup=1';
+const SIGN_UP_LABEL = 'Track your own player free';
+
+function readOpenSignUp() {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('uid')) return false;
+  return params.get('signup') === '1';
+}
+
+/** Signed-in viewer of this exact share link. Guests and other accounts are not owners. */
+function viewerOwnsShare(viewerUid, sharedUid) {
+  return Boolean(viewerUid && sharedUid && viewerUid === sharedUid);
+}
+
+function ShareSignUpLink({ variant }) {
+  const className = variant === 'bar'
+    ? 'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full bg-white px-2.5 text-[12.5px] font-bold leading-none text-orange-700 shadow-sm hover:bg-orange-50 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 sm:text-sm'
+    : 'inline-flex items-center justify-center whitespace-nowrap rounded-full bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-orange-700 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
+  return (
+    <a href={SIGN_UP_HREF} className={className}>
+      {SIGN_UP_LABEL}
+    </a>
+  );
+}
+
 function rememberSignedIn(user) {
   try {
     if (user) localStorage.setItem(SIGNED_IN_HINT_KEY, '1');
@@ -100,10 +127,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const [user, setUser] = useState(() => (previewMode ? previewUser() : null));
   const [authLoading, setAuthLoading] = useState(() => !previewMode && !initialSharedUid);
   const [loginLoading, setLoginLoading] = useState(false);
-  const [showLogin, setShowLogin] = useState(false);
+  const [showLogin, setShowLogin] = useState(readOpenSignUp);
 
   const [sharedUid, setSharedUid] = useState(initialSharedUid);
   const [isReadOnly, setIsReadOnly] = useState(Boolean(initialSharedUid));
+  // Null until the share link's auth check finishes. The sign-up button stays
+  // hidden until then so an owner never sees it flash.
+  const [shareViewerUid, setShareViewerUid] = useState(null);
+  const [shareAuthChecked, setShareAuthChecked] = useState(() => !initialSharedUid || Boolean(previewMode));
 
   const [allGames, setAllGames] = useState(() => previewBoot?.games ?? []);
   const [dataLoading, setDataLoading] = useState(() => Boolean(initialSharedUid) && !previewMode);
@@ -170,7 +201,19 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }, []);
 
   useEffect(() => {
+    if (!showLogin) return undefined;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('signup') !== '1') return undefined;
+    params.delete('signup');
+    const qs = params.toString();
+    window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    return undefined;
+  }, [showLogin]);
+
+  useEffect(() => {
     if (previewMode) return undefined;
+    let cancelled = false;
+    let unsubscribeShareAuth = () => {};
     const init = async () => {
       try {
         const { auth, db } = getFirebase();
@@ -184,6 +227,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           setSharedUid(uidFromUrl);
           setIsReadOnly(true);
           setAuthLoading(false);
+          // Stay read-only. Auth is only consulted so the owner of this uid
+          // does not see the sign-up button. Do not set `user` here: that
+          // would start the owner's billing listener and editable session.
+          if (cancelled) return;
+          unsubscribeShareAuth = onAuthStateChanged(auth, (u) => {
+            setShareViewerUid(u?.uid ?? null);
+            setShareAuthChecked(true);
+          });
         } else {
           onAuthStateChanged(auth, (u) => {
             setUser(u);
@@ -194,9 +245,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       } catch (e) {
         console.error('Init Error:', e);
         setAuthLoading(false);
+        setShareAuthChecked(true);
       }
     };
     init();
+    return () => {
+      cancelled = true;
+      unsubscribeShareAuth();
+    };
   }, [previewMode]);
 
   // Safety net if auth initialization never settles. Signed-out visitors
@@ -1101,6 +1157,9 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }
 
   const sharedLoading = isReadOnly && dataLoading;
+  // Preview mode has a stand-in signed-in user and never waits on Firebase Auth.
+  const shareViewerForCta = previewMode ? user?.uid : shareViewerUid;
+  const showShareSignup = isReadOnly && (previewMode || shareAuthChecked) && !viewerOwnsShare(shareViewerForCta, sharedUid);
 
   return (
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
@@ -1115,11 +1174,15 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
       {isReadOnly && (
         <div className="bg-orange-600 text-white">
-          <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 whitespace-nowrap px-3 py-2 text-sm font-semibold">
+          <div className="mx-auto flex h-11 max-w-7xl items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[13px] font-semibold sm:gap-2 sm:px-3 sm:text-sm">
             <LinkIcon size={14} className="shrink-0" aria-hidden="true" />
             <span>Read-only view</span>
-            <span className="text-white/70" aria-hidden="true">·</span>
-            <a href="/" className="font-medium underline decoration-white/50 underline-offset-2">Create your own</a>
+            {showShareSignup && (
+              <>
+                <span className="text-white/70" aria-hidden="true">·</span>
+                <ShareSignUpLink variant="bar" />
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1342,6 +1405,12 @@ const BasketballTrackerContent = ({ authHint = false }) => {
             </tbody>
           </table>
         </div>
+
+        {showShareSignup && (
+          <div className="flex justify-center pt-1">
+            <ShareSignUpLink variant="footer" />
+          </div>
+        )}
       </main>
 
       {isSeasonModalOpen && (
