@@ -52,11 +52,16 @@
           robots.setAttribute('content', 'noindex, nofollow');
           document.head.appendChild(robots);
         } else if (path === '/') {
+          // ?signup=1 opens the create-account screen. Hide the prerendered
+          // landing page until React paints that screen.
+          var openSignUp = params.get('signup') === '1';
           try {
-            if (localStorage.getItem('hs-signed-in') === '1') {
+            if (openSignUp || localStorage.getItem('hs-signed-in') === '1') {
               document.documentElement.classList.add('hs-gate');
             }
-          } catch (e) {}
+          } catch (e) {
+            if (openSignUp) document.documentElement.classList.add('hs-gate');
+          }
         }
 
         var settled = false;
