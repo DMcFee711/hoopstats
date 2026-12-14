@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Share2 } from 'lucide-react';
 import { copyText } from '../lib/clipboard';
+import { trackEvent } from '../lib/analytics';
 
 /**
  * Shows the read-only profile URL. Copy is always available.
@@ -19,6 +20,7 @@ const ShareLinkDialog = ({ link, note, showNativeShare, onNativeShare, onClose }
 
   const copy = async () => {
     const ok = await copyText(link);
+    if (ok) trackEvent('share_link_copied');
     setCopied(ok);
   };
 

@@ -3,7 +3,8 @@ import { ArrowLeft } from 'lucide-react';
 // NOTE: starter policy text for HoopStats. Review it (ideally with legal counsel)
 // before relying on it, and confirm the contact address below.
 const SUPPORT_EMAIL = 'support@gethoopstats.app';
-const LAST_UPDATED = 'December 13, 2026';
+const PRIVACY_UPDATED = 'December 14, 2026';
+const TERMS_UPDATED = 'December 13, 2026';
 
 const PRIVACY = [
   { h: 'Overview', p: ['HoopStats (gethoopstats.app) is a basketball stat tracker. This policy explains what information we collect, how it is used, and the choices you have.'] },
@@ -14,7 +15,10 @@ const PRIVACY = [
   ] },
   { h: 'Share links', p: ['Your stats are private to your account until you share your link. Anyone who has your share link (a URL containing your account ID) can view your games and stats in read-only form. Only you can edit them. Do not share the link with anyone you do not want to see your stats.'] },
   { h: 'How we use information', p: ['We use your information to sign you in, store and display your stats, provide the Gameday Pass, process subscription billing through Stripe, and keep the service secure. We do not sell your personal information and we do not show ads.'] },
-  { h: 'Service providers', p: ['We use Google (Firebase Authentication and Cloud Firestore), Stripe (payments) and Vercel (hosting). These providers process data on our behalf under their own privacy and security terms.'] },
+  { h: 'Service providers', p: [
+    'We use Google (Firebase Authentication and Cloud Firestore), Stripe (payments) and Vercel (hosting). These providers process data on our behalf under their own privacy and security terms.',
+    'We use Vercel Web Analytics to count visits and app usage anonymously, without cookies and without collecting personal data.',
+  ] },
   { h: 'Data retention and deletion', p: ['We keep your data while your account is active. To have your account data deleted, contact us using the address below and we will remove your stats and billing records, except where we must keep records for legal or tax reasons.'] },
   { h: "Children's privacy", p: ['HoopStats is used by players of all ages, but accounts are intended for parents, guardians, coaches and adult players. Children under 13 should use the app only with a parent or guardian, who manages the account. We do not knowingly collect information from children under 13 without parental involvement.'] },
   { h: 'Changes', p: ['We may update this policy from time to time. The date at the top shows when it was last changed.'] },
@@ -54,7 +58,7 @@ const LegalPages = ({ path }) => {
       </div>
       <main className="max-w-2xl mx-auto px-4 py-8">
         <h1 className="text-3xl font-black text-slate-900">{page.title}</h1>
-        <p className="text-sm text-slate-500 mt-1 mb-6">Last updated {LAST_UPDATED}</p>
+        <p className="text-sm text-slate-500 mt-1 mb-6">Last updated {path === '/privacy' ? PRIVACY_UPDATED : TERMS_UPDATED}</p>
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-6">
           {page.sections.map((s) => (
             <section key={s.h}>
