@@ -7,6 +7,7 @@ import {
 import { Loader2, LogIn, Mail } from 'lucide-react';
 import { getFirebase } from '../lib/firebase';
 import { friendlyAuthError, isValidEmail } from '../lib/authErrors';
+import { trackSignUp } from '../lib/analytics';
 
 const MODES = [
   { id: 'signin', label: 'Sign In' },
@@ -81,6 +82,7 @@ const LoginScreen = ({ onLogin, loading, onBack }) => {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
       } else if (mode === 'create') {
         await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        trackSignUp();
       } else {
         await sendPasswordResetEmail(auth, trimmedEmail);
         setNotice(`Check your inbox. We sent a password reset link to ${trimmedEmail}.`);

@@ -1,3 +1,5 @@
+import { trackEvent } from './analytics';
+
 // Gameday Pass helpers (client side). Pass state is written only by the Stripe
 // webhook (Admin SDK) to users/{uid}/billing/gameday; clients can only read it.
 
@@ -28,13 +30,17 @@ async function postForUrl(user, path) {
   if (!res.ok || !data?.url) {
     throw new Error(data?.error || 'Something went wrong. Please try again.');
   }
-  window.location.assign(data.url);
+  return data.url;
 }
 
-export function startGamedayCheckout(user) {
-  return postForUrl(user, '/api/create-checkout-session');
+export async function startGamedayCheckout(user) {
+  const url = await postForUrl(user, '/api/create-checkout-session');
+  // The Stripe session exists. Record that, then leave. Tracking must not block the redirect.
+  trackEvent('checkout_started');
+  window.location.assign(url);
 }
 
-export function openBillingPortal(user) {
-  return postForUrl(user, '/api/create-portal-session');
+export async function openBillingPortal(user) {
+  const url = await postForUrl(user, '/api/create-portal-session');
+  window.location.assign(url);
 }

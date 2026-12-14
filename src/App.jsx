@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
+import { Analytics } from '@vercel/analytics/react';
 import {
   signInWithPopup,
   GoogleAuthProvider,
   signOut,
   onAuthStateChanged,
   browserPopupRedirectResolver,
+  getAdditionalUserInfo,
 } from 'firebase/auth';
 import {
   collection,
@@ -49,6 +51,7 @@ import { getLegalPath } from './lib/legalPath';
 import { applySeo, SIGNED_IN_HINT_KEY } from './lib/seo';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
+import { gameLogMethod, noteShareSignupFromReferrer, redactAnalyticsEvent, rememberShareSignupOrigin, trackEvent, trackShareViewOpened, trackSignUp } from './lib/analytics';
 import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
 import BrandBanner from './components/BrandBanner';
 import GameSheetView from './components/GameSheetView';
@@ -97,11 +100,24 @@ function viewerOwnsShare(viewerUid, sharedUid) {
 }
 
 function ShareSignUpLink({ variant }) {
+  const position = variant === 'bar' ? 'top' : 'bottom';
   const className = variant === 'bar'
     ? 'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full bg-white px-2.5 text-[12.5px] font-bold leading-none text-orange-700 shadow-sm hover:bg-orange-50 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 sm:text-sm'
     : 'inline-flex items-center justify-center whitespace-nowrap rounded-full bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-orange-700 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
+  const onClick = (event) => {
+    const plainClick = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    try {
+      rememberShareSignupOrigin();
+      trackEvent('share_cta_clicked', { position });
+    } catch {
+      /* Analytics must not block the sign-up link. */
+    }
+    if (!plainClick) return;
+    event.preventDefault();
+    window.location.assign(SIGN_UP_HREF);
+  };
   return (
-    <a href={SIGN_UP_HREF} className={className}>
+    <a href={SIGN_UP_HREF} className={className} onClick={onClick}>
       {SIGN_UP_LABEL}
     </a>
   );
@@ -175,6 +191,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const toastTimer = useRef(null);
   const activePlayerIdRef = useRef(LEGACY_PLAYER_ID);
   const restoredPlayerRef = useRef(false);
+  const loadedGameCountRef = useRef(null);
+  const firstGameTrackedRef = useRef(false);
   const legacyMetaRef = useRef({
     seasons: previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }],
     activeSeasonId: previewBoot?.legacyActiveSeasonId ?? 'default',
@@ -199,6 +217,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     if (!showLogin) return undefined;
     const params = new URLSearchParams(window.location.search);
     if (params.get('signup') !== '1') return undefined;
+    noteShareSignupFromReferrer();
     params.delete('signup');
     const qs = params.toString();
     window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
@@ -266,6 +285,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     // (Signing out reloads the page, so stale games never linger.)
     if (!targetUid || !fb.current.db) return undefined;
 
+    loadedGameCountRef.current = null;
     setDataLoading(true);
     const { db } = fb.current;
     let unsubscribe = () => {};
@@ -293,6 +313,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       });
 
       setAllGames(loadedGames);
+      loadedGameCountRef.current = loadedGames.length;
       if (loadedConfigName) setPlayerName(loadedConfigName);
       if (loadedSeasons) {
         legacyMetaRef.current = {
@@ -417,13 +438,22 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get('gameday');
     if (!result) return;
-    if (result === 'success') showToast('Thanks! Your Gameday Pass is being activated. Quick Tap unlocks in a moment.', 'success');
-    else if (result === 'canceled') showToast('Checkout canceled. You have not been charged.', 'info');
+    if (result === 'success') {
+      trackEvent('checkout_completed');
+      showToast('Thanks! Your Gameday Pass is being activated. Quick Tap unlocks in a moment.', 'success');
+    } else if (result === 'canceled') showToast('Checkout canceled. You have not been charged.', 'info');
     params.delete('gameday');
     params.delete('session_id');
     const qs = params.toString();
     window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
   }, []);
+
+  // Read-only /?uid= profile. The account id stays in the URL and is not sent.
+  const isSharedView = Boolean(initialSharedUid) && !previewMode;
+  useEffect(() => {
+    if (!isSharedView) return;
+    trackShareViewOpened();
+  }, [isSharedView]);
 
   const hasGamedayAccess = hasActiveGamedayPass(user?.uid, billingDoc);
 
@@ -450,7 +480,13 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     setLoginLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(fb.current.auth, provider, browserPopupRedirectResolver);
+      const credential = await signInWithPopup(fb.current.auth, provider, browserPopupRedirectResolver);
+      try {
+        // profile on this object includes the Google name and email. Read only the new-user flag.
+        if (getAdditionalUserInfo(credential)?.isNewUser) trackSignUp();
+      } catch {
+        /* Sign-in succeeded. A missing new-user flag must not look like a failed login. */
+      }
     } catch (error) {
       console.error('Login Failed', error);
       if (error?.code === 'auth/unauthorized-domain') {
@@ -820,6 +856,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     setIsModalOpen(true);
   };
 
+  const trackGameSaved = (method, isNewGame) => {
+    trackEvent('game_logged', { method });
+    const alreadyLogged = loadedGameCountRef.current;
+    if (!isNewGame || firstGameTrackedRef.current || alreadyLogged == null || alreadyLogged > 0) return;
+    firstGameTrackedRef.current = true;
+    trackEvent('first_game_logged');
+  };
+
   const saveGame = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isReadOnly) return;
@@ -844,6 +888,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     if (ref) {
       try {
         await setDoc(ref, newGame);
+        // Edits are saves too. The edit screen opens in Manual Entry unless Quick Tap is selected.
+        trackGameSaved(gameLogMethod(entryMode, hasGamedayAccess), !editingGame);
         setIsModalOpen(false);
         setHistoryStack([]);
       } catch (err) {
@@ -984,6 +1030,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           if (activePlayerIdRef.current !== LEGACY_PLAYER_ID) newGame.playerId = activePlayerIdRef.current;
           await setDoc(doc(db, 'users', user.uid, 'games', newGame.id), newGame);
           importedCount++;
+          trackGameSaved('csv_import', true);
           existingFingerprints.add(fingerprint);
         }
         if (seasonsUpdated) {
@@ -1453,6 +1500,7 @@ const App = ({ authHint = false }) => {
 
   return (
     <ErrorBoundary>
+      <Analytics beforeSend={redactAnalyticsEvent} />
       {legalPath ? <LegalPages path={legalPath} /> : <BasketballTrackerContent authHint={authHint} />}
     </ErrorBoundary>
   );
