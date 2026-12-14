@@ -5,6 +5,7 @@ const ALLOWED_PROPERTIES = {
   position: new Set(['top', 'bottom']),
   source: new Set(['share_view']),
 };
+const ALLOWED_BOOLEANS = new Set(['dont_show_again']);
 const SENSITIVE_PARAMS = ['uid', 'session_id'];
 const SHARE_SIGNUP_KEY = 'hs-share-signup';
 
@@ -17,13 +18,17 @@ function safeProperties(properties) {
     const value = properties[key];
     if (typeof value === 'string' && ALLOWED_PROPERTIES[key].has(value)) safe[key] = value;
   }
+  for (const key of ALLOWED_BOOLEANS) {
+    if (typeof properties[key] === 'boolean') safe[key] = properties[key];
+  }
   return safe;
 }
 
 /**
  * Custom events only. Never throws.
  * Allowed properties are method (manual, quick_tap, csv_import),
- * position (top, bottom), and source (share_view). Anything else is dropped.
+ * position (top, bottom), source (share_view), and dont_show_again (boolean).
+ * Anything else is dropped.
  */
 export function trackEvent(name, properties) {
   try {
