@@ -15,7 +15,8 @@ import {
   setDoc,
   deleteDoc,
   onSnapshot,
-  query
+  query,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   Plus, Trash2, Activity, Download, Upload,
@@ -44,7 +45,17 @@ import {
   promptRename,
   confirmRemoveFromList,
   rosterPlayerIds,
+  starterSeasonName,
 } from './lib/players';
+import {
+  chunkSeasonDeleteWrites,
+  deleteSeasonConfirmMessage,
+  gameSeasonStillExists,
+  planSeasonDelete,
+  seasonIdForImportedRow,
+  seasonIdForNewGame,
+  unsavedStarterSeason,
+} from './lib/seasons';
 import { rosterDocRef } from './lib/firestorePaths';
 import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
 import { getLegalPath } from './lib/legalPath';
@@ -132,9 +143,45 @@ function rememberSignedIn(user) {
   }
 }
 
+/**
+ * Delete the season's games and write the new season list. The season
+ * document shares the first batch with up to 499 game deletes. Later batches
+ * are game deletes only, never more than 500 writes.
+ */
+async function commitSeasonDelete(db, uid, playerId, plan) {
+  const gameIds = plan.gameIds.filter((id) => id && !String(id).startsWith('_') && !String(id).includes('/'));
+  const gameRefs = gameIds.map((id) => doc(db, 'users', uid, 'games', id));
+  const legacy = playerId === LEGACY_PLAYER_ID;
+  const seasonRef = legacy
+    ? doc(db, 'users', uid, 'games', '_SEASONS_')
+    : doc(db, 'users', uid, 'players', playerId);
+  const seasonData = legacy
+    ? { seasons: plan.seasons, activeSeasonId: plan.activeSeasonId, _hidden: true }
+    : { seasons: plan.seasons, activeSeasonId: plan.activeSeasonId };
+  const chunks = chunkSeasonDeleteWrites(gameRefs.length);
+  let committedGames = 0;
+  let seasonCommitted = false;
+  try {
+    for (const chunk of chunks) {
+      const batch = writeBatch(db);
+      const slice = gameRefs.slice(committedGames, committedGames + chunk.games);
+      slice.forEach((ref) => batch.delete(ref));
+      if (chunk.includesSeasonUpdate) batch.set(seasonRef, seasonData, { merge: true });
+      if (slice.length === 0 && !chunk.includesSeasonUpdate) continue;
+      await batch.commit();
+      committedGames += slice.length;
+      if (chunk.includesSeasonUpdate) seasonCommitted = true;
+    }
+  } catch (err) {
+    err.seasonCommitted = seasonCommitted;
+    err.committedGameIds = gameIds.slice(0, committedGames);
+    throw err;
+  }
+}
+
 const BasketballTrackerContent = ({ authHint = false }) => {
   const [previewMode] = useState(() => readRosterPreview());
-  const [previewBoot] = useState(() => (previewMode ? previewRosterState(previewMode.pass) : null));
+  const [previewBoot] = useState(() => (previewMode ? previewRosterState(previewMode.pass, { orphans: previewMode.orphans }) : null));
   const [initialSharedUid] = useState(readSharedUid);
 
   const [user, setUser] = useState(() => (previewMode ? previewUser() : null));
@@ -152,7 +199,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const [allGames, setAllGames] = useState(() => previewBoot?.games ?? []);
   const [dataLoading, setDataLoading] = useState(() => Boolean(initialSharedUid) && !previewMode);
 
-  const [seasons, setSeasons] = useState(() => previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }]);
+  const [seasons, setSeasons] = useState(() => previewBoot?.legacySeasons ?? [unsavedStarterSeason()]);
   const [activeSeasonId, setActiveSeasonId] = useState(() => previewBoot?.legacyActiveSeasonId ?? 'default');
   const [isSeasonModalOpen, setIsSeasonModalOpen] = useState(false);
   const [newSeasonName, setNewSeasonName] = useState('');
@@ -160,6 +207,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [gameToDelete, setGameToDelete] = useState(null);
+  const [seasonPendingDelete, setSeasonPendingDelete] = useState(null);
+  const [seasonDeleteBusy, setSeasonDeleteBusy] = useState(false);
   const [editingGame, setEditingGame] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: 'date', direction: 'desc' });
   const [playerName, setPlayerName] = useState(() => previewBoot?.legacyName ?? 'Name');
@@ -194,7 +243,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const loadedGameCountRef = useRef(null);
   const firstGameTrackedRef = useRef(false);
   const legacyMetaRef = useRef({
-    seasons: previewBoot?.legacySeasons ?? [{ id: 'default', name: '2024 Season' }],
+    seasons: previewBoot?.legacySeasons ?? [unsavedStarterSeason()],
     activeSeasonId: previewBoot?.legacyActiveSeasonId ?? 'default',
   });
 
@@ -569,12 +618,15 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   );
 
   const currentSeasonGames = useMemo(() => {
-    if (activeSeasonId === 'all_time') return playerGames;
-    return playerGames.filter((g) => {
+    // Career, a single season, CSV, and the share view all start from games
+    // whose season is still on this player's list. Orphans stay in Firestore.
+    const live = playerGames.filter((g) => gameSeasonStillExists(g, seasons));
+    if (activeSeasonId === 'all_time') return live;
+    return live.filter((g) => {
       if (!g.seasonId) return activeSeasonId === 'default';
       return g.seasonId === activeSeasonId;
     });
-  }, [playerGames, activeSeasonId]);
+  }, [playerGames, seasons, activeSeasonId]);
 
   const getUserRef = (docId) => {
     if (isReadOnly || !user || !fb.current.db) return null;
@@ -617,7 +669,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       setActiveSeasonId(legacyMetaRef.current.activeSeasonId);
       return;
     }
-    const nextSeasons = player?.seasons?.length ? player.seasons : [{ id: 'default', name: '2024 Season' }];
+    const nextSeasons = player?.seasons?.length ? player.seasons : [unsavedStarterSeason()];
     setSeasons(nextSeasons);
     setActiveSeasonId(player?.activeSeasonId || nextSeasons[0].id);
   };
@@ -769,16 +821,82 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     await persistSeasons(updatedSeasons, activeSeasonId);
   };
 
-  const handleDeleteSeason = async () => {
-    if (activeSeasonId === 'all_time' || isReadOnly) return;
-    const seasonToDelete = seasons.find((s) => s.id === activeSeasonId);
-    if (!seasonToDelete) return;
-    if (!confirmRemoveFromList('season', seasonToDelete.name)) return;
-    const newSeasonList = seasons.filter((s) => s.id !== activeSeasonId);
-    if (newSeasonList.length === 0) newSeasonList.push({ id: 'default', name: 'Default Season' });
-    setSeasons(newSeasonList);
-    setActiveSeasonId('all_time');
-    await persistSeasons(newSeasonList, 'all_time');
+  const requestDeleteSeason = () => {
+    if (activeSeasonId === 'all_time' || isReadOnly || seasonDeleteBusy) return;
+    const plan = planSeasonDelete({
+      games: allGames,
+      seasons,
+      seasonId: activeSeasonId,
+      playerId: activePlayerIdRef.current,
+    });
+    if (!plan) return;
+    setSeasonPendingDelete({
+      id: plan.season.id,
+      name: plan.season.name,
+      count: plan.gameIds.length,
+      playerId: activePlayerIdRef.current,
+    });
+  };
+
+  const applySeasonDelete = (playerId, plan, gameIds) => {
+    const drop = new Set(gameIds);
+    setAllGames((prev) => prev.filter((g) => !drop.has(String(g.id))));
+    if (playerId === LEGACY_PLAYER_ID) {
+      legacyMetaRef.current = { seasons: plan.seasons, activeSeasonId: plan.activeSeasonId };
+    } else {
+      setExtraPlayers((prev) => prev.map((p) => (
+        p.id === playerId ? { ...p, seasons: plan.seasons, activeSeasonId: plan.activeSeasonId } : p
+      )));
+    }
+    setSeasons(plan.seasons);
+    setActiveSeasonId(plan.activeSeasonId);
+  };
+
+  const confirmDeleteSeason = async () => {
+    if (!seasonPendingDelete || isReadOnly || seasonDeleteBusy) return;
+    if (seasonPendingDelete.playerId !== activePlayerIdRef.current) {
+      setSeasonPendingDelete(null);
+      return;
+    }
+    const plan = planSeasonDelete({
+      games: allGames,
+      seasons,
+      seasonId: seasonPendingDelete.id,
+      playerId: seasonPendingDelete.playerId,
+    });
+    if (!plan) {
+      setSeasonPendingDelete(null);
+      return;
+    }
+    const playerId = seasonPendingDelete.playerId;
+    setSeasonDeleteBusy(true);
+    try {
+      if (previewMode) {
+        applySeasonDelete(playerId, plan, plan.gameIds);
+        setSeasonPendingDelete(null);
+        return;
+      }
+      if (!user || !fb.current.db) {
+        showToast('Still connecting. Try deleting that season again in a moment.');
+        return;
+      }
+      await commitSeasonDelete(fb.current.db, user.uid, playerId, plan);
+      applySeasonDelete(playerId, plan, plan.gameIds);
+      setSeasonPendingDelete(null);
+    } catch (err) {
+      console.error('Delete season failed', err);
+      if (err?.seasonCommitted) {
+        applySeasonDelete(playerId, plan, err.committedGameIds || []);
+        setSeasonPendingDelete(null);
+        showToast('Deleted the season, but some games could not be removed. Those games stay hidden from your stats.');
+      } else {
+        showToast(isRulesNotDeployed(err)
+          ? 'Could not delete that season yet. Your games were not changed.'
+          : 'Could not delete that season. Check your connection and try again.');
+      }
+    } finally {
+      setSeasonDeleteBusy(false);
+    }
   };
 
   const handleSeasonChange = async (e) => {
@@ -875,7 +993,13 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     }
     setVideoUrlError('');
     const gameId = editingGame ? String(editingGame) : String(Date.now());
-    const targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
+    // A new game from Career lands on a season that still exists. An edit keeps
+    // its own season when that season is still on the list.
+    const targetSeasonId = seasonIdForNewGame((editingGame && formData.seasonId) || activeSeasonId, seasons);
+    if (!targetSeasonId) {
+      showToast('Create a season before adding a game.');
+      return;
+    }
     const newGame = { ...formData, id: gameId, seasonId: targetSeasonId };
     if (activePlayerIdRef.current !== LEGACY_PLAYER_ID) newGame.playerId = activePlayerIdRef.current;
     if (previewMode) {
@@ -920,8 +1044,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
   const exportCSV = () => {
     const head = ['Season', 'Date', 'Opponent', 'Result', 'Score', 'PTS', 'OREB', 'DREB', 'TOT', 'AST', 'STL', 'BLK', 'TO', 'PF', 'FTM', 'FTA', '2PM', '2PA', '3PM', '3PA', 'Notes', 'Video URL'];
-    const rows = playerGames.map((g) => {
-      const sName = seasons.find((s) => s.id === g.seasonId)?.name || 'Default';
+    const rows = playerGames.filter((g) => gameSeasonStillExists(g, seasons)).map((g) => {
+      const sName = seasons.find((s) => s.id === (g.seasonId || 'default'))?.name || '';
       return [
         toCsvField(sName), g.date, toCsvField(g.opponent), g.result, g.score, g.pts, g.oreb, g.dreb, g.reb, g.ast, g.stl, g.blk, g.to, g.pf,
         g.ftm, g.fta, g.fg2m, g.fg2a, g.fg3m, g.fg3a, toCsvField(g.notes), toCsvField(g.videoUrl)
@@ -991,7 +1115,13 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         let importedCount = 0;
         let skippedCount = 0;
         const { db } = fb.current;
-        const existingFingerprints = new Set(playerGames.map((g) => `${g.date}_${(g.opponent || '').trim().toLowerCase()}`));
+        // Hidden orphans are not duplicates. A re-import should show up on a
+        // season that still exists, not attach to a deleted season id.
+        const existingFingerprints = new Set(
+          playerGames
+            .filter((g) => gameSeasonStillExists(g, seasons))
+            .map((g) => `${g.date}_${(g.opponent || '').trim().toLowerCase()}`)
+        );
         let currentSeasonsList = [...seasons];
         let seasonsUpdated = false;
 
@@ -1006,17 +1136,17 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           const gameOpp = matches[dateIdx + 1] || 'Unknown';
           const fingerprint = `${gameDate}_${gameOpp.trim().toLowerCase()}`;
           if (existingFingerprints.has(fingerprint)) { skippedCount++; continue; }
-          let targetSeasonId = activeSeasonId === 'all_time' ? 'default' : activeSeasonId;
-          if (hasSeasonCol) {
-            const existingSeason = currentSeasonsList.find((s) => s.name === seasonName);
-            if (existingSeason) targetSeasonId = existingSeason.id;
-            else {
-              const newId = `s_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-              currentSeasonsList.push({ id: newId, name: seasonName });
-              targetSeasonId = newId;
-              seasonsUpdated = true;
-            }
-          }
+          const placed = seasonIdForImportedRow({
+            activeSeasonId,
+            seasons: currentSeasonsList,
+            hasSeasonCol,
+            seasonName,
+            createId: () => `s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          });
+          if (!placed.targetSeasonId) { skippedCount++; continue; }
+          currentSeasonsList = placed.seasons;
+          if (placed.created) seasonsUpdated = true;
+          const targetSeasonId = placed.targetSeasonId;
           const newGame = {
             id: String(Date.now() + Math.random()), seasonId: targetSeasonId, date: gameDate, opponent: gameOpp,
             result: matches[dateIdx + 2] || 'W', score: matches[dateIdx + 3] || '',
@@ -1171,6 +1301,9 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }
 
   const sharedLoading = isReadOnly && dataLoading;
+  const currentSeasonName = seasons.find((s) => s.id === activeSeasonId)?.name || '';
+  const emptySeasonName = currentSeasonName || seasons[0]?.name || starterSeasonName();
+  const emptyTrackerTitle = currentSeasonName || (activeSeasonId === 'all_time' ? 'Career Stats (All)' : emptySeasonName);
   // Preview mode has a stand-in signed-in user and never waits on Firebase Auth.
   const shareViewerForCta = previewMode ? user?.uid : shareViewerUid;
   const showShareSignup = isReadOnly && (previewMode || shareAuthChecked) && !viewerOwnsShare(shareViewerForCta, sharedUid);
@@ -1267,7 +1400,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
                 onRename={handleRenameSeason}
                 renameLabel="Rename season"
                 showRename={activeSeasonId !== 'all_time'}
-                onDelete={handleDeleteSeason}
+                onDelete={requestDeleteSeason}
                 deleteLabel="Delete season"
                 showDelete={activeSeasonId !== 'all_time'}
               />
@@ -1344,8 +1477,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         ) : (
           <div className="text-center p-8 bg-blue-50 text-blue-800 rounded-2xl">
             <Activity className="mx-auto mb-2 opacity-50" />
-            <p className="mb-4">No games in {seasons.find((s) => s.id === activeSeasonId)?.name || 'this view'}.</p>
-            <div className="text-sm text-blue-600 opacity-75"><p>Check "Default Season" or Import CSV.</p></div>
+            <p className="mb-4">No games in {emptyTrackerTitle}.</p>
+            <div className="text-sm text-blue-600 opacity-75"><p>Check "{emptySeasonName}" or Import CSV.</p></div>
           </div>
         )}
 
@@ -1436,6 +1569,19 @@ const BasketballTrackerContent = ({ authHint = false }) => {
           onClose={() => setIsSeasonModalOpen(false)}
           onSubmit={handleCreateSeason}
         />
+      )}
+
+      {seasonPendingDelete && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-season-title">
+          <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full">
+            <h3 id="delete-season-title" className="font-bold text-lg text-red-600 flex items-center gap-2"><Layout /> Delete Season?</h3>
+            <p className="text-gray-600 my-4 text-sm">{deleteSeasonConfirmMessage(seasonPendingDelete.name, seasonPendingDelete.count)}</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { if (!seasonDeleteBusy) setSeasonPendingDelete(null); }} disabled={seasonDeleteBusy} className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-xl disabled:opacity-60">Cancel</button>
+              <button type="button" onClick={confirmDeleteSeason} disabled={seasonDeleteBusy} className="px-5 py-2.5 bg-red-600 text-white rounded-xl font-bold disabled:opacity-60">{seasonDeleteBusy ? 'Deleting…' : 'Delete'}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {gameToDelete && (

@@ -14,7 +14,7 @@ export function readRosterPreview() {
   if (!previewHostAllowed()) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get('preview') !== 'roster') return null;
-  return { pass: params.get('pass') === '1' };
+  return { pass: params.get('pass') === '1', orphans: params.get('orphans') === '1' };
 }
 
 export function previewUser() {
@@ -52,7 +52,7 @@ function sampleGame(partial) {
   };
 }
 
-export function previewRosterState(pass) {
+export function previewRosterState(pass, { orphans = false } = {}) {
   const extraPlayers = pass
     ? [{
         id: 'p_1700000000000',
@@ -88,6 +88,18 @@ export function previewRosterState(pass) {
       fg3a: 5,
     }),
   ];
+
+  if (orphans) {
+    // A season that is not on the list. Career, export, and the share view
+    // should hide this game. Nothing deletes it.
+    games.push(sampleGame({
+      id: 'g-orphan-1',
+      date: '2026-01-02',
+      opponent: 'Ghost Game',
+      seasonId: 's_deleted_season',
+      pts: 99,
+    }));
+  }
 
   if (pass) {
     games.push(sampleGame({

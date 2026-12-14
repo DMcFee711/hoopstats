@@ -32,12 +32,16 @@ export function rosterPlayerIds(extraPlayerIds) {
   return [LEGACY_PLAYER_ID, ...extras];
 }
 
+/** Unsaved starter label. Saved season names are left alone. */
+export function starterSeasonName(now = Date.now()) {
+  return `${new Date(now).getFullYear()} Season`;
+}
+
 export function createExtraPlayer(name, order, now = Date.now()) {
-  const year = new Date(now).getFullYear();
   return {
     id: `p_${now}`,
     name: String(name || '').trim(),
-    seasons: [{ id: 'default', name: `${year} Season` }],
+    seasons: [{ id: 'default', name: starterSeasonName(now) }],
     activeSeasonId: 'default',
     createdAt: now,
     order,
@@ -55,7 +59,7 @@ export function promptRename(title, currentName) {
   return next;
 }
 
-/** Browser confirm, with the same wording Seasons uses for a hidden-games delete. */
+/** Browser confirm for removing a player. Season delete uses its own dialog. */
 export function confirmRemoveFromList(kind, name) {
   return window.confirm(`Are you sure you want to delete "${name}"?\n\nThis will remove the ${kind} from your list. Games will be hidden.`);
 }
