@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
-// Alternate headline: 'Every game, every stat, all in one place.'
-const ONBOARDING_HEADLINE = "See your player's season, game by game.";
+// Alternate headline: "See your player's season, game by game."
+const ONBOARDING_HEADLINE = 'Every game, every stat, all in one place.';
 
 const SUBHEAD = "Track points, rebounds, assists and shooting from any phone. Here's how it works.";
 
