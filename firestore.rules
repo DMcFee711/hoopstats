@@ -7,6 +7,10 @@ rules_version = '2';
 //                                  (or playerId == "legacy") belong to the
 //                                  original player. _CONFIG_ and _SEASONS_
 //                                  remain that player's name and seasons.
+//                                  _CONFIG_ may also store onboardingDontShowAgain
+//                                  (the splash preference). There is no match
+//                                  for a users/{uid} profile document, so that
+//                                  write is denied.
 //   users/{uid}/players/{playerId} extra players only (id p_<digits>). Each
 //                                  doc holds name, seasons, activeSeasonId.
 //   users/{uid}/meta/roster        slot list, max 3, slot 0 is always "legacy".
