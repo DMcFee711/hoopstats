@@ -1,26 +1,73 @@
 import { track } from '@vercel/analytics';
 
-const GAME_METHODS = new Set(['manual', 'quick_tap', 'csv_import']);
+const ALLOWED_PROPERTIES = {
+  method: new Set(['manual', 'quick_tap', 'csv_import']),
+  position: new Set(['top', 'bottom']),
+  source: new Set(['share_view']),
+};
 const SENSITIVE_PARAMS = ['uid', 'session_id'];
+const SHARE_SIGNUP_KEY = 'hs-share-signup';
 
 let shareViewTracked = false;
 
+function safeProperties(properties) {
+  const safe = {};
+  if (!properties || typeof properties !== 'object') return safe;
+  for (const key of Object.keys(ALLOWED_PROPERTIES)) {
+    const value = properties[key];
+    if (typeof value === 'string' && ALLOWED_PROPERTIES[key].has(value)) safe[key] = value;
+  }
+  return safe;
+}
+
 /**
  * Custom events only. Never throws.
- * The only property that can be sent is `method`, and only the three
- * game-log values. Any other property is dropped.
+ * Allowed properties are method (manual, quick_tap, csv_import),
+ * position (top, bottom), and source (share_view). Anything else is dropped.
  */
 export function trackEvent(name, properties) {
   try {
-    const method = properties && properties.method;
-    if (typeof method === 'string' && GAME_METHODS.has(method)) {
-      track(name, { method });
-      return;
-    }
-    track(name);
+    const safe = safeProperties(properties);
+    if (Object.keys(safe).length) track(name, safe);
+    else track(name);
   } catch {
     /* Analytics blocked or unavailable. */
   }
+}
+
+/** Session flag only. The value is "1", never an id or name. */
+export function rememberShareSignupOrigin() {
+  try {
+    sessionStorage.setItem(SHARE_SIGNUP_KEY, '1');
+  } catch {
+    /* private mode */
+  }
+}
+
+/**
+ * ?signup=1 opened from a shared profile. The referrer may contain a uid;
+ * that value is only used as a yes/no and is never stored or sent.
+ */
+export function noteShareSignupFromReferrer() {
+  try {
+    if (!document.referrer) return;
+    const url = new URL(document.referrer);
+    if (url.origin !== window.location.origin) return;
+    if (url.searchParams.get('uid')) rememberShareSignupOrigin();
+  } catch {
+    /* bad referrer */
+  }
+}
+
+export function trackSignUp() {
+  let fromShare = false;
+  try {
+    fromShare = sessionStorage.getItem(SHARE_SIGNUP_KEY) === '1';
+  } catch {
+    fromShare = false;
+  }
+  if (fromShare) trackEvent('sign_up', { source: 'share_view' });
+  else trackEvent('sign_up');
 }
 
 /** One read-only shared-profile open per page load. The uid is not sent. */

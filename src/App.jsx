@@ -51,7 +51,7 @@ import { getLegalPath } from './lib/legalPath';
 import { applySeo, SIGNED_IN_HINT_KEY } from './lib/seo';
 import { safeExternalUrl } from './lib/url';
 import { toCsvField } from './lib/csv';
-import { gameLogMethod, redactAnalyticsEvent, trackEvent, trackShareViewOpened } from './lib/analytics';
+import { gameLogMethod, noteShareSignupFromReferrer, redactAnalyticsEvent, rememberShareSignupOrigin, trackEvent, trackShareViewOpened, trackSignUp } from './lib/analytics';
 import LabeledSelect, { CreateNameModal } from './components/LabeledSelect';
 import BrandBanner from './components/BrandBanner';
 import GameSheetView from './components/GameSheetView';
@@ -100,11 +100,24 @@ function viewerOwnsShare(viewerUid, sharedUid) {
 }
 
 function ShareSignUpLink({ variant }) {
+  const position = variant === 'bar' ? 'top' : 'bottom';
   const className = variant === 'bar'
     ? 'inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full bg-white px-2.5 text-[12.5px] font-bold leading-none text-orange-700 shadow-sm hover:bg-orange-50 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3 sm:text-sm'
     : 'inline-flex items-center justify-center whitespace-nowrap rounded-full bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-orange-700 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-700';
+  const onClick = (event) => {
+    const plainClick = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    try {
+      rememberShareSignupOrigin();
+      trackEvent('share_cta_clicked', { position });
+    } catch {
+      /* Analytics must not block the sign-up link. */
+    }
+    if (!plainClick) return;
+    event.preventDefault();
+    window.location.assign(SIGN_UP_HREF);
+  };
   return (
-    <a href={SIGN_UP_HREF} className={className}>
+    <a href={SIGN_UP_HREF} className={className} onClick={onClick}>
       {SIGN_UP_LABEL}
     </a>
   );
@@ -204,6 +217,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     if (!showLogin) return undefined;
     const params = new URLSearchParams(window.location.search);
     if (params.get('signup') !== '1') return undefined;
+    noteShareSignupFromReferrer();
     params.delete('signup');
     const qs = params.toString();
     window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
@@ -469,7 +483,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       const credential = await signInWithPopup(fb.current.auth, provider, browserPopupRedirectResolver);
       try {
         // profile on this object includes the Google name and email. Read only the new-user flag.
-        if (getAdditionalUserInfo(credential)?.isNewUser) trackEvent('sign_up');
+        if (getAdditionalUserInfo(credential)?.isNewUser) trackSignUp();
       } catch {
         /* Sign-in succeeded. A missing new-user flag must not look like a failed login. */
       }
