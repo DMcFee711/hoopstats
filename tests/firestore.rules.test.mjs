@@ -76,6 +76,15 @@ async function main() {
     playerName: 'Jordan',
     _hidden: true,
   }));
+  await assertSucceeds(setDoc(doc(db, 'users', OWNER, 'games', '_CONFIG_'), {
+    onboardingDontShowAgain: true,
+  }, { merge: true }));
+  const configSnap = await getDoc(doc(db, 'users', OWNER, 'games', '_CONFIG_'));
+  const configData = configSnap.data();
+  if (configData.playerName !== 'Jordan' || configData.onboardingDontShowAgain !== true) {
+    throw new Error('_CONFIG_ must keep the player name when the onboarding flag is merged');
+  }
+  await assertFails(setDoc(doc(db, 'users', OWNER), { onboardingDontShowAgain: true }));
   await assertSucceeds(setDoc(doc(db, 'users', OWNER, 'games', '_SEASONS_'), {
     seasons: [{ id: 'default', name: 'Winter 2026' }],
     activeSeasonId: 'default',

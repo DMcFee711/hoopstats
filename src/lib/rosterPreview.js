@@ -2,6 +2,8 @@
 // Enabled on the dev server, localhost, and Vercel preview hosts via
 // ?preview=roster (add &pass=1 to simulate a Gameday Pass). It never reads
 // or writes Firestore. Production (gethoopstats.app) ignores the parameter.
+// ?preview=onboarding is the same kind of local shell, with no players, so
+// the onboarding splash can be reviewed. The roster preview never shows it.
 
 function previewHostAllowed() {
   if (import.meta.env.DEV) return true;
@@ -15,6 +17,13 @@ export function readRosterPreview() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('preview') !== 'roster') return null;
   return { pass: params.get('pass') === '1', orphans: params.get('orphans') === '1' };
+}
+
+/** Empty signed-in shell used to review the onboarding splash. Production ignores it. */
+export function readOnboardingPreview() {
+  if (typeof window === 'undefined') return false;
+  if (!previewHostAllowed()) return false;
+  return new URLSearchParams(window.location.search).get('preview') === 'onboarding';
 }
 
 export function previewUser() {

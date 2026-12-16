@@ -57,7 +57,16 @@ import {
   unsavedStarterSeason,
 } from './lib/seasons';
 import { rosterDocRef } from './lib/firestorePaths';
-import { previewRosterState, previewUser, readRosterPreview } from './lib/rosterPreview';
+import { previewRosterState, previewUser, readOnboardingPreview, readRosterPreview } from './lib/rosterPreview';
+import {
+  ONBOARDING_DONT_SHOW_FIELD,
+  accountHasPlayers,
+  clearOnboardingDismissed,
+  onboardingDismissedThisSession,
+  rememberOnboardingDismissed,
+  shouldShowOnboarding,
+} from './lib/onboarding';
+import OnboardingSplash from './components/OnboardingSplash';
 import { getLegalPath } from './lib/legalPath';
 import { applySeo, SIGNED_IN_HINT_KEY } from './lib/seo';
 import { safeExternalUrl } from './lib/url';
@@ -181,11 +190,12 @@ async function commitSeasonDelete(db, uid, playerId, plan) {
 
 const BasketballTrackerContent = ({ authHint = false }) => {
   const [previewMode] = useState(() => readRosterPreview());
+  const [onboardingPreview] = useState(() => readOnboardingPreview());
   const [previewBoot] = useState(() => (previewMode ? previewRosterState(previewMode.pass, { orphans: previewMode.orphans }) : null));
   const [initialSharedUid] = useState(readSharedUid);
 
-  const [user, setUser] = useState(() => (previewMode ? previewUser() : null));
-  const [authLoading, setAuthLoading] = useState(() => !previewMode && !initialSharedUid);
+  const [user, setUser] = useState(() => ((previewMode || onboardingPreview) ? previewUser() : null));
+  const [authLoading, setAuthLoading] = useState(() => !previewMode && !onboardingPreview && !initialSharedUid);
   const [loginLoading, setLoginLoading] = useState(false);
   const [showLogin, setShowLogin] = useState(readOpenSignUp);
 
@@ -217,6 +227,16 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const [extraPlayers, setExtraPlayers] = useState(() => previewBoot?.extraPlayers ?? []);
   const [roster, setRoster] = useState(() => previewBoot?.roster ?? null);
   const [activePlayerId, setActivePlayerId] = useState(LEGACY_PLAYER_ID);
+  const [accountSnapshot, setAccountSnapshot] = useState(() => ({
+    gamesLoaded: onboardingPreview,
+    playersLoaded: onboardingPreview,
+    namedLegacy: false,
+    savedSeasons: false,
+    gameCount: 0,
+    extraPlayerCount: 0,
+    dontShowAgain: false,
+  }));
+  const [onboardingClosed, setOnboardingClosed] = useState(false);
 
   const [formData, setFormData] = useState({ ...INITIAL_FORM_STATE });
   const [entryMode, setEntryMode] = useState('manual');
@@ -274,7 +294,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }, [showLogin]);
 
   useEffect(() => {
-    if (previewMode) return undefined;
+    if (previewMode || onboardingPreview) return undefined;
     let cancelled = false;
     let unsubscribeShareAuth = () => {};
     const init = async () => {
@@ -316,7 +336,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       cancelled = true;
       unsubscribeShareAuth();
     };
-  }, [previewMode]);
+  }, [previewMode, onboardingPreview]);
 
   // Safety net if auth initialization never settles. Signed-out visitors
   // already see the landing page; this only unblocks a hinted session.
@@ -327,7 +347,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   }, [authLoading]);
 
   useEffect(() => {
-    if (previewMode) return undefined;
+    if (previewMode || onboardingPreview) return undefined;
     const targetUid = sharedUid || (user ? user.uid : null);
 
     // No signed-in user or shared profile yet: nothing to subscribe to.
@@ -336,6 +356,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
     loadedGameCountRef.current = null;
     setDataLoading(true);
+    setAccountSnapshot((prev) => ({
+      ...prev,
+      gamesLoaded: false,
+      namedLegacy: false,
+      savedSeasons: false,
+      gameCount: 0,
+      dontShowAgain: false,
+    }));
     const { db } = fb.current;
     let unsubscribe = () => {};
     try {
@@ -346,11 +374,13 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       let loadedConfigName = null;
       let loadedSeasons = null;
       let loadedActiveSeasonId = null;
+      let loadedDontShowAgain = false;
 
       snapshot.docs.forEach((docSnap) => {
         const data = docSnap.data();
         if (docSnap.id === '_CONFIG_') {
           if (data.playerName) loadedConfigName = data.playerName;
+          if (data[ONBOARDING_DONT_SHOW_FIELD] === true) loadedDontShowAgain = true;
         } else if (docSnap.id === '_SEASONS_') {
           if (data.seasons && Array.isArray(data.seasons)) {
             loadedSeasons = data.seasons;
@@ -363,6 +393,14 @@ const BasketballTrackerContent = ({ authHint = false }) => {
 
       setAllGames(loadedGames);
       loadedGameCountRef.current = loadedGames.length;
+      setAccountSnapshot((prev) => ({
+        ...prev,
+        gamesLoaded: true,
+        namedLegacy: Boolean(loadedConfigName && String(loadedConfigName).trim()),
+        savedSeasons: Array.isArray(loadedSeasons) && loadedSeasons.length > 0,
+        gameCount: loadedGames.length,
+        dontShowAgain: loadedDontShowAgain,
+      }));
       if (loadedConfigName) setPlayerName(loadedConfigName);
       if (loadedSeasons) {
         legacyMetaRef.current = {
@@ -388,17 +426,23 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     }
 
     return () => unsubscribe();
-  }, [user, sharedUid, previewMode]);
+  }, [user, sharedUid, previewMode, onboardingPreview]);
 
   // Extra players and the roster slot list. Permission-denied means the proposed
   // rules are not deployed yet: keep the original single-player data and stay quiet.
   useEffect(() => {
-    if (previewMode) return undefined;
+    if (previewMode || onboardingPreview) return undefined;
     const targetUid = sharedUid || (user ? user.uid : null);
     if (!targetUid || !fb.current.db) return undefined;
     const { db } = fb.current;
+    setAccountSnapshot((prev) => ({ ...prev, playersLoaded: false, extraPlayerCount: 0 }));
+
+    const markPlayersLoaded = () => {
+      setAccountSnapshot((prev) => ({ ...prev, playersLoaded: true }));
+    };
 
     const ignoreUntilDeployed = (label) => (err) => {
+      if (label === 'Players') markPlayersLoaded();
       if (err?.code === 'permission-denied') return;
       console.warn(`${label} sync unavailable`, err?.code || err);
     };
@@ -411,6 +455,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         .filter((d) => d.id !== LEGACY_PLAYER_ID)
         .map((d) => ({ id: d.id, ...d.data() }));
       setExtraPlayers(next);
+      setAccountSnapshot((prev) => ({ ...prev, playersLoaded: true, extraPlayerCount: next.length }));
       const currentId = activePlayerIdRef.current;
       if (currentId !== LEGACY_PLAYER_ID) {
         const match = next.find((p) => p.id === currentId);
@@ -426,20 +471,21 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     }, ignoreUntilDeployed('Roster'));
     } catch (err) {
       console.error('Roster listener failed to start', err);
+      markPlayersLoaded();
     }
 
     return () => {
       unsubPlayers();
       unsubRoster();
     };
-  }, [user, sharedUid, previewMode]);
+  }, [user, sharedUid, previewMode, onboardingPreview]);
 
   // Gameday Pass status (written only by the Stripe webhook; read-only for clients).
   // Re-subscribe when auth or Firebase init settles. dbReady covers the case
   // where the signed-in user is known before the Firestore handle exists, so
   // the header cannot stay on the upgrade button after sign-in.
   useEffect(() => {
-    if (previewMode) return undefined;
+    if (previewMode || onboardingPreview) return undefined;
     if (!user) {
       setBillingDoc(null);
       return undefined;
@@ -462,7 +508,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       setBillingDoc(null);
     }
     return () => unsubscribe();
-  }, [user, previewMode, dbReady]);
+  }, [user, previewMode, onboardingPreview, dbReady]);
 
   // Restore the owner's last selected extra player once that player's doc has loaded.
   // Share links stay on the original player so existing ?uid= links keep the same stats.
@@ -548,7 +594,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   };
 
   const handleLogout = async () => {
-    if (previewMode) {
+    clearOnboardingDismissed();
+    if (previewMode || onboardingPreview) {
       window.location.href = window.location.origin;
       return;
     }
@@ -559,6 +606,23 @@ const BasketballTrackerContent = ({ authHint = false }) => {
       window.location.href = window.location.origin;
     } catch (error) {
       console.error('Logout Failed', error);
+    }
+  };
+
+  const dismissOnboarding = async (dontShowAgain) => {
+    setOnboardingClosed(true);
+    if (user?.uid) rememberOnboardingDismissed(user.uid);
+    trackEvent('onboarding_dismissed', { dont_show_again: Boolean(dontShowAgain) });
+    if (!dontShowAgain || onboardingPreview || previewMode || !user || !fb.current.db) return;
+    try {
+      await setDoc(
+        doc(fb.current.db, 'users', user.uid, 'games', '_CONFIG_'),
+        { [ONBOARDING_DONT_SHOW_FIELD]: true },
+        { merge: true },
+      );
+    } catch (err) {
+      console.error('Onboarding preference save failed', err);
+      showToast('Could not save that choice. This screen may appear the next time you sign in.');
     }
   };
 
@@ -1231,7 +1295,21 @@ const BasketballTrackerContent = ({ authHint = false }) => {
     setIsEditingName(true);
   };
 
-  if (!user && !isReadOnly && !previewMode) {
+  const showOnboardingSplash = shouldShowOnboarding({
+    closed: onboardingClosed,
+    readOnly: isReadOnly,
+    shared: Boolean(sharedUid || initialSharedUid),
+    previewRoster: Boolean(previewMode),
+    onboardingPreview,
+    signedIn: Boolean(user),
+    gamesLoaded: accountSnapshot.gamesLoaded,
+    playersLoaded: accountSnapshot.playersLoaded,
+    dontShowAgain: accountSnapshot.dontShowAgain,
+    hasPlayers: accountHasPlayers(accountSnapshot),
+    dismissedThisSession: onboardingDismissedThisSession(user?.uid),
+  });
+
+  if (!user && !isReadOnly && !previewMode && !onboardingPreview) {
     if (authLoading && authHint) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-slate-50">
@@ -1309,6 +1387,7 @@ const BasketballTrackerContent = ({ authHint = false }) => {
   const showShareSignup = isReadOnly && (previewMode || shareAuthChecked) && !viewerOwnsShare(shareViewerForCta, sharedUid);
 
   return (
+    <>
     <div className="min-h-screen bg-slate-50 text-gray-800 font-sans pb-24 overflow-x-hidden">
       <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".csv" className="hidden" />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
@@ -1632,6 +1711,8 @@ const BasketballTrackerContent = ({ authHint = false }) => {
         <a href="/privacy" className="hover:underline">Privacy</a> &middot; <a href="/terms" className="hover:underline">Terms</a>
       </div>
     </div>
+    {showOnboardingSplash && <OnboardingSplash onGetStarted={dismissOnboarding} />}
+  </>
   );
 };
 
@@ -1641,7 +1722,7 @@ const App = ({ authHint = false }) => {
   useEffect(() => {
     const path = legalPath || '/';
     const params = new URLSearchParams(window.location.search);
-    applySeo(path, { noindex: Boolean(params.get('uid')) || Boolean(readRosterPreview()) });
+    applySeo(path, { noindex: Boolean(params.get('uid')) || Boolean(readRosterPreview()) || readOnboardingPreview() });
   }, [legalPath]);
 
   return (
